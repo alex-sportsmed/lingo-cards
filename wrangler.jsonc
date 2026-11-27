@@ -1,0 +1,17 @@
+{
+  "name": "lingo-cards",
+  "main": "worker/index.mjs",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  // Публикуемый (publishable) ключ Supabase — не секрет; те же значения, что в public/config.js
+  "vars": {
+    "SUPABASE_URL": "https://ВАШ_ПРОЕКТ.supabase.co",
+    "SUPABASE_KEY": "sb_publishable_ВАШ_КЛЮЧ"
+  },
+  // Раз в сутки: не даёт бесплатному проекту Supabase уснуть
+  "triggers": { "crons": ["17 5 * * *"] }
+}

@@ -1,0 +1,87 @@
+/* Доступ к Supabase. Отметки повторений идут через apply_review (идемпотентно по id);
+   если связи нет, отметка остаётся в localStorage и уходит при следующей загрузке. */
+(function () {
+  const cfg = window.LINGO_CONFIG;
+  const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseKey, {
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+  });
+  const PENDING_KEY = "lingo.pendingReviews";
+
+  const unwrap = r => { if (r.error) throw new Error(r.error.message); return r.data; };
+
+  async function all(build, page = 1000) {
+    const out = [];
+    for (let from = 0; ; from += page) {
+      const rows = unwrap(await build().range(from, from + page - 1));
+      out.push(...rows);
+      if (rows.length < page) return out;
+    }
+  }
+
+  const api = {
+    sb,
+    async session() { return (await sb.auth.getSession()).data.session; },
+    async sendCode(email) {
+      unwrap(await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false } }));
+    },
+    async verifyCode(email, token) {
+      return unwrap(await sb.auth.verifyOtp({ email, token, type: "email" }));
+    },
+    async signOut() { await sb.auth.signOut(); },
+    async isOwner() { return unwrap(await sb.rpc("am_i_owner")) === true; },
+
+    queue: async lang => unwrap(await sb.rpc("study_queue", { p_lang: lang || null })),
+    stats: async () => (unwrap(await sb.rpc("today_stats")))[0],
+    settings: async () => unwrap(await sb.from("settings").select("*").maybeSingle()),
+    saveSettings: async patch => unwrap(await sb.from("settings").upsert(patch).select().single()),
+    pool: () => all(() => sb.from("items").select("id,lang,kind,text,translation").eq("status", "active").order("id")),
+
+    items: () => all(() => sb.from("items").select("*, cards(direction,state,due_at,interval_days,ease,reps,lapses)").order("created_at", { ascending: false }).order("id")),
+    async insertItems(rows) {
+      const out = [];
+      for (let i = 0; i < rows.length; i += 200) out.push(...unwrap(await sb.from("items").insert(rows.slice(i, i + 200)).select("id")));
+      return out;
+    },
+    updateItem: async (id, patch) => unwrap(await sb.from("items").update(patch).eq("id", id).select().single()),
+    async exportAll() {
+      const [items, cards, reviews] = await Promise.all([
+        all(() => sb.from("items").select("*").order("created_at").order("id")),
+        all(() => sb.from("cards").select("*").order("created_at").order("id")),
+        all(() => sb.from("reviews").select("*").order("reviewed_at").order("id"))
+      ]);
+      return { exported_at: new Date().toISOString(), items, cards, reviews };
+    },
+
+    /* отметка повторения: сразу в базу, при ошибке сети — в очередь на телефоне */
+    pending() { try { return JSON.parse(localStorage.getItem(PENDING_KEY) || "[]"); } catch { return []; } },
+    _savePending(list) { try { localStorage.setItem(PENDING_KEY, JSON.stringify(list)); } catch {} },
+    _call(r) {
+      return sb.rpc("apply_review", {
+        p_review_id: r.id, p_card_id: r.card_id, p_reviewed_at: r.reviewed_at, p_exercise: r.exercise,
+        p_rating: r.rating, p_answer: r.answer ?? null, p_duration_ms: r.duration_ms ?? null,
+        p_state: r.state, p_interval_days: r.interval_days, p_ease: r.ease, p_reps: r.reps, p_lapses: r.lapses
+      });
+    },
+    async review(r) {
+      try {
+        const res = await api._call(r);
+        if (res.error) throw Object.assign(new Error(res.error.message), { server: true });
+        return { sent: true };
+      } catch (e) {
+        if (e.server) throw e;                       // ошибка данных — не копим
+        api._savePending([...api.pending(), r]);     // нет связи — отправим позже
+        return { sent: false };
+      }
+    },
+    async flush() {
+      const left = [];
+      for (const r of api.pending()) {
+        try { const res = await api._call(r); if (res.error && !/rating|card/.test(res.error.message)) left.push(r); }
+        catch { left.push(r); }
+      }
+      api._savePending(left);
+      return left.length;
+    }
+  };
+  window.api = api;
+})();
