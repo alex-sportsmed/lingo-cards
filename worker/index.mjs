@@ -2,7 +2,13 @@
 async function ping(env) {
   const r = await fetch(`${env.SUPABASE_URL}/rest/v1/rpc/ping`, {
     method: "POST",
-    headers: { apikey: env.SUPABASE_KEY, authorization: `Bearer ${env.SUPABASE_KEY}`, "content-type": "application/json" },
+    // Ключи sb_publishable_… не JWT: в Authorization их слать нельзя (будет 401), только в apikey.
+    // Старый формат (eyJ…, legacy anon) требует и Authorization.
+    headers: {
+      apikey: env.SUPABASE_KEY,
+      ...(env.SUPABASE_KEY.startsWith("sb_") ? {} : { authorization: `Bearer ${env.SUPABASE_KEY}` }),
+      "content-type": "application/json"
+    },
     body: "{}"
   });
   if (!r.ok) throw new Error(`ping: HTTP ${r.status}`);
