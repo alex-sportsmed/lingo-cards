@@ -24,6 +24,9 @@
     async sendCode(email) {
       unwrap(await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false } }));
     },
+    async signInPassword(email, password) {
+      return unwrap(await sb.auth.signInWithPassword({ email, password }));
+    },
     async verifyCode(email, token) {
       return unwrap(await sb.auth.verifyOtp({ email, token, type: "email" }));
     },

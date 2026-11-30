@@ -1,6 +1,6 @@
 window.S = {
   appName: "Lingo Cards",
-  login: { title: "Вход", email: "Email", send: "Получить код", code: "Код из письма", verify: "Войти",
+  login: { title: "Вход", email: "Email", password: "Пароль", signin: "Войти", send: "Получить код", code: "Код из письма", verify: "Войти",
     sent: "Код отправлен. Проверьте почту.", fail: "Не удалось: ", notOwner: "Этот аккаунт не является владельцем." },
   nav: { all: "Все", en: "English", lt: "Lietuvių", logout: "Выйти", admin: "Админка" },
   session: {

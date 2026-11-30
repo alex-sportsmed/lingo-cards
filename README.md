@@ -1,12 +1,12 @@
 # Lingo Cards
 
 Личные карточки для английского и литовского: админка на Mac (`/admin.html`) и практика на iPhone (PWA, `/`).
-Стек как у kanrehab-coach: Cloudflare Workers (статика + cron) и Supabase (Postgres, вход по коду, RLS). Сборки нет, чистый JS.
+Стек как у kanrehab-coach: Cloudflare Workers (статика + cron) и Supabase (Postgres, вход по email и паролю, RLS). Сборки нет, чистый JS.
 
 ## Первый запуск
 
 1. **Supabase**: новый проект (Free). SQL Editor → вставить `supabase/schema.sql` → Run.
-2. Auth → Providers → Email: оставить вход по коду; **выключить Allow new users to sign up**. Пользователя создать вручную (Auth → Users → Add user, ваш email).
+2. Auth → Sign In / Providers: **выключить Allow new users to sign up**. Пользователя создать вручную (Auth → Users → Add user → Create new user, ваш email и надёжный пароль из менеджера паролей, Auto Confirm User).
 3. SQL Editor → открыть `supabase/setup_owner.sql`, подставить свой email → Run.
 4. Ключи: Project Settings → API → URL и **Publishable key**. Вписать в `public/config.js` и в `wrangler.jsonc` (`vars`).
 5. Cloudflare: подключить репозиторий `lingo-cards` (Workers → Create → Import repository), команда деплоя `npx wrangler deploy`.

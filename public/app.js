@@ -18,26 +18,21 @@
 
   /* ---------------------------------------------------------------- вход */
   function loginView(error) {
-    const email = el("input", { type: "email", placeholder: S.login.email, autocomplete: "email", value: localStorage.getItem("lingo.email") || "" });
+    const email = el("input", { type: "email", placeholder: S.login.email, autocomplete: "username", value: localStorage.getItem("lingo.email") || "" });
+    const pass = el("input", { type: "password", placeholder: S.login.password, autocomplete: "current-password" });
     const msg = el("div", {});
-    const codeBox = el("div", {});
-    const send = el("button", { class: "btn", onclick: async () => {
+    const go = el("button", { class: "btn", onclick: async () => {
       try {
-        send.disabled = true; msg.replaceChildren();
-        await api.sendCode(email.value.trim());
+        go.disabled = true; msg.replaceChildren();
+        await api.signInPassword(email.value.trim(), pass.value);
         localStorage.setItem("lingo.email", email.value.trim());
-        msg.replaceChildren(el("div", { class: "msg ok" }, S.login.sent));
-        const code = el("input", { inputmode: "numeric", autocomplete: "one-time-code", placeholder: S.login.code });
-        const go = el("button", { class: "btn", onclick: async () => {
-          try { await api.verifyCode(email.value.trim(), code.value.trim()); boot(); }
-          catch (e) { msg.replaceChildren(el("div", { class: "msg bad" }, S.login.fail + e.message)); }
-        } }, S.login.verify);
-        codeBox.replaceChildren(el("div", { class: "row" }, code, go));
+        boot();
       } catch (e) { msg.replaceChildren(el("div", { class: "msg bad" }, S.login.fail + e.message)); }
-      finally { send.disabled = false; }
-    } }, S.login.send);
+      finally { go.disabled = false; }
+    } }, S.login.signin);
+    pass.addEventListener("keydown", e => { if (e.key === "Enter") go.click(); });
     mount(el("h1", {}, S.appName), error && el("div", { class: "msg bad" }, error),
-      el("div", { class: "row" }, email, send), msg, codeBox);
+      el("div", { class: "row" }, email, pass, go), msg);
   }
 
   /* ---------------------------------------------------------------- сессия практики */
