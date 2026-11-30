@@ -10,7 +10,7 @@
   // Публикуемый (publishable) ключ Supabase — не секрет; те же значения, что в public/config.js
   "vars": {
     "SUPABASE_URL": "https://vbclftivgcnizrzrbkmi.supabase.co",
-    "SUPABASE_KEY": "sb_publishable_"
+    "SUPABASE_KEY": "sb_publishable_f56cL62Z_VyuZouUkrL93w_Qk0hTo2I"
   },
   // Раз в сутки: не даёт бесплатному проекту Supabase уснуть
   "triggers": { "crons": ["17 5 * * *"] }
