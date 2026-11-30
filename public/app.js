@@ -57,7 +57,7 @@
       pend ? el("span", { class: "counter" }, S.session.pending + pend) : null);
   }
   function footer() {
-    return el("div", { class: "bar", style: "margin-top:16px" },
+    return el("div", { class: "bar foot" },
       el("a", { href: "/admin.html" }, S.nav.admin),
       el("a", { href: "#", onclick: async e => { e.preventDefault(); await api.signOut(); boot(); } }, S.nav.logout));
   }

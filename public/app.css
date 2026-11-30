@@ -3,6 +3,10 @@
 *{box-sizing:border-box}
 html,body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.4 -apple-system,system-ui,"Segoe UI",sans-serif;-webkit-text-size-adjust:100%}
 main{max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top,0px) + 14px) max(14px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 18px) max(14px,env(safe-area-inset-left,0px))}
+/* экран практики: вкладки сверху, карточка с кнопками посередине, ссылки внизу */
+body:not(.admin) main{display:flex;flex-direction:column;min-height:100vh;min-height:100dvh;padding-top:calc(env(safe-area-inset-top,0px) + 20px)}
+body:not(.admin) main>.card,body:not(.admin) main>.center{margin-top:auto}
+body:not(.admin) main>.bar.foot{margin-top:auto;padding-top:16px}
 .bar{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{background:transparent;color:var(--mut);border:0;padding:8px 12px;font:inherit}
