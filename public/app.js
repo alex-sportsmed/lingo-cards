@@ -86,7 +86,7 @@
       c.mnemonic && (full || c.is_new) && el("div", { class: "mn" }, `${S.session.mnemonic}: ${c.mnemonic}`),
       full && (c.examples || []).map(x => el("div", { class: "ex" }, x.replace(/\[\[([^\]]+?)\]\]/g, "$1"))),
       full && c.note && el("div", { class: "note" }, c.note)
-    ];
+    ].flat().filter(Boolean);       // без null/false: native append превращает их в текст
   }
 
   function tagline(c) {
