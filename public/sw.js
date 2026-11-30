@@ -1,5 +1,5 @@
 // Оболочка приложения: сеть в приоритете, при отсутствии сети — кэш. Запросы к Supabase не кэшируются.
-const CACHE = "lingo-shell-v3";
+const CACHE = "lingo-shell-v4";
 const SHELL = ["/", "/index.html", "/admin.html", "/app.css", "/config.js", "/strings.js", "/api.js", "/app.js", "/admin.js",
   "/core/normalize.js", "/core/sm2.js", "/core/answers.js", "/core/import.js", "/vendor/supabase.js", "/manifest.webmanifest"];
 self.addEventListener("install", e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL).catch(() => {})).then(() => self.skipWaiting())); });

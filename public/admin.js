@@ -17,7 +17,7 @@
   const msg = (cls, text) => el("div", { class: "msg " + cls }, text);
   const DAY = 86400000;
 
-  const state = { tab: "items", items: [], settings: null, filters: { lang: "", status: "", kind: "", q: "", hard: false, nomn: false }, selected: new Set() };
+  const state = { tab: "items", items: [], settings: null, filters: { lang: "", status: "", kind: "", tag: "", q: "", hard: false, nomn: false }, selected: new Set() };
 
   async function reload() {
     [state.items, state.settings] = await Promise.all([api.items(), api.settings()]);
@@ -48,10 +48,11 @@
   function filtered() {
     const f = state.filters, q = C.normalize.norm(f.q);
     return state.items.filter(it =>
-      (!f.lang || it.lang === f.lang) && (!f.status || it.status === f.status) && (!f.kind || it.kind === f.kind) &&
+      (!f.lang || it.lang === f.lang) && (!f.tag || (it.tags || []).includes(f.tag)) && (!f.status || it.status === f.status) && (!f.kind || it.kind === f.kind) &&
       (!f.hard || isHard(it)) && (!f.nomn || !it.mnemonic) &&
       (!q || it.text_norm.includes(q) || it.translation_norm.includes(q)));
   }
+  const allTags = () => [...new Set(state.items.flatMap(i => i.tags || []))].sort((a, b) => a.localeCompare(b, "ru"));
   function sel(options, value, onchange) {
     return el("select", { onchange: e => onchange(e.target.value) }, options.map(([v, t]) => el("option", { value: v, selected: v === value }, t)));
   }
@@ -67,6 +68,7 @@
         sel([["", "Все языки"], ["en", "English"], ["lt", "Lietuvių"]], f.lang, v => { f.lang = v; render(); }),
         sel([["", "Любой статус"], ["active", "Активные"], ["draft", "Черновики"], ["archived", "Архив"]], f.status, v => { f.status = v; render(); }),
         sel([["", "Любой вид"], ["word", "Слова"], ["phrase", "Фразы"], ["expression", "Выражения"]], f.kind, v => { f.kind = v; render(); }),
+        sel([["", "Любой тег"], ...allTags().map(t => [t, t])], f.tag, v => { f.tag = v; render(); }),
         box("hard", "Трудные"), box("nomn", "Без мнемоники"), search,
         el("button", { class: "btn", onclick: () => editDialog(null) }, "+ Новая")),
       el("div", { class: "filters" },
@@ -74,7 +76,9 @@
         el("button", { class: "btn sec", onclick: () => { rows.forEach(r => state.selected.add(r.id)); render(); } }, "Выбрать все показанные"),
         el("button", { class: "btn sec", onclick: () => { state.selected.clear(); render(); } }, "Снять выбор"),
         el("button", { class: "btn", disabled: !selIds.length, onclick: () => bulk(selIds, { status: "active" }) }, "Активировать выбранные"),
-        el("button", { class: "btn sec", disabled: !selIds.length, onclick: () => bulk(selIds, { status: "archived" }) }, "В архив")),
+        el("button", { class: "btn sec", disabled: !selIds.length, onclick: () => bulk(selIds, { status: "archived" }) }, "В архив"),
+        el("button", { class: "btn sec", disabled: !rows.length && !selIds.length, onclick: () => exportSet(selIds.length ? state.items.filter(i => selIds.includes(i.id)) : rows) },
+          selIds.length ? `Экспорт выбранных (${selIds.length})` : `Экспорт показанных (${rows.length})`)),
       el("table", {},
         el("thead", {}, el("tr", {}, ["", "Текст", "Перевод", "Яз.", "Вид", "Статус", "Мн.", "Карточки"].map(h => el("th", {}, h)))),
         el("tbody", {}, rows.slice(0, 500).map(it => el("tr", { class: "click", onclick: e => { if (e.target.type !== "checkbox") editDialog(it); } },
@@ -218,12 +222,22 @@ lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note
     const a = el("a", { href: URL.createObjectURL(new Blob([text], { type: mime })), download: name });
     document.body.append(a); a.click(); a.remove();
   }
+  const stamp = () => new Date().toISOString().slice(0, 10);
+  function itemsCsv(items) {
+    const cols = C.importer.COLUMNS;
+    return [cols.join(","), ...items.map(i => cols.map(c => csvCell(i[c])).join(","))].join("\n") + "\n";
+  }
+  // Набор — текущая выборка во вкладке «Единицы» в формате импорта; резервной копией не считается.
+  function exportSet(items) {
+    const f = state.filters;
+    const name = [f.tag, f.lang, f.kind, f.status].filter(Boolean).join("-").replace(/[^\p{L}\p{N}-]+/gu, "_") || "set";
+    download(`lingo-${name}-${stamp()}.csv`, "text/csv", itemsCsv(items));
+  }
   function exportView() {
     const out = el("div", {});
-    const stamp = () => new Date().toISOString().slice(0, 10);
     const done = async () => { try { state.settings = await api.saveSettings({ last_export_at: new Date().toISOString() }); } catch {} render(); };
     return el("div", {},
-      el("p", {}, "Полная копия (единицы, карточки, журнал повторений) в JSON — для резервной копии. CSV содержит только единицы в формате импорта."),
+      el("p", {}, "Полная копия (единицы, карточки, журнал повторений) в JSON — для резервной копии. CSV содержит только единицы в формате импорта. Отдельный набор (по тегу, языку, виду или выбранные строки) выгружается кнопкой «Экспорт…» во вкладке «Единицы»."),
       el("div", { class: "filters" },
         el("button", { class: "btn", onclick: async () => {
           try { const data = await api.exportAll(); download(`lingo-backup-${stamp()}.json`, "application/json", JSON.stringify(data, null, 1)); await done(); }
@@ -232,9 +246,7 @@ lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note
         el("button", { class: "btn sec", onclick: async () => {
           try {
             await reload();
-            const cols = C.importer.COLUMNS;
-            const csv = [cols.join(","), ...state.items.map(i => cols.map(c => csvCell(i[c])).join(","))].join("\n") + "\n";
-            download(`lingo-items-${stamp()}.csv`, "text/csv", csv); await done();
+            download(`lingo-items-${stamp()}.csv`, "text/csv", itemsCsv(state.items)); await done();
           } catch (e) { out.replaceChildren(msg("bad", e.message)); }
         } }, "Скачать CSV (единицы)")),
       el("p", { class: "note" }, state.settings && state.settings.last_export_at ? "Последний экспорт: " + new Date(state.settings.last_export_at).toLocaleString("ru") : "Экспорт ещё не делался."),

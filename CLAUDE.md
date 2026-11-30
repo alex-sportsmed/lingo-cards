@@ -16,7 +16,7 @@
 - `supabase/schema.sql` — таблицы items → cards → reviews, settings; RLS «только владелец» (`private.is_owner()`); функции `apply_review` (идемпотентна по id отметки), `study_queue`, `today_stats`, `ping`, `am_i_owner`. `setup_owner.sql` — внести email владельца.
 - `public/core/` — чистая логика (SM-2, normalize, answers/cloze/choice, import). SM-2 считается в JS, база только проверяет диапазоны.
 - `public/app.js` — экран практики; `public/admin.js` — админка; `public/api.js` — Supabase; `worker/index.mjs` — суточный keepalive (`/api/health`).
-- Тесты: `node --test test/core.test.js`; `bash test/pg_up.sh && python3 -I test/test_db.py` (локальный Postgres 16, 20 тестов); `python3 -I test/test_norm_equiv.py`; `node test/ui_smoke.js` (нужен `npm i --no-save jsdom`).
+- Тесты: `node --test test/core.test.js`; `bash test/pg_up.sh && python3 -I test/test_db.py` (локальный Postgres 16, 20 тестов); `python3 -I test/test_norm_equiv.py`; `node test/ui_smoke.js` и `node test/admin_export_smoke.js` (нужен `npm i --no-save jsdom`).
 - На Mac: `brew install postgresql@16`; Python-тесты через `.venv/bin/python3 -I …` (`python3 -m venv .venv && .venv/bin/pip install "psycopg[binary]"`; `-I` не видит пакеты из `pip --user`). `pg_up.sh` сам выбирает Linux/Mac.
 
 ## Ловушки
