@@ -54,4 +54,18 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   console.log("lt только флип:", sent.filter(r => r.card_id === "c3").every(r => r.exercise === "flip"));
   const bad = sent.filter(r => !r.id || !r.reviewed_at || ![1,2,3,4].includes(r.rating) || typeof r.interval_days !== "number");
   console.log("битых записей:", bad.length);
+
+  // Язык запоминается: восстановление при загрузке, сохранение при выборе, «Все» очищает.
+  const langs = [];
+  const api2 = { ...api, queue: async l => { langs.push(l); return items.map(x => ({ ...x })); } };
+  const w2 = mk(`<main id="app"></main>`, ["core/normalize.js", "core/sm2.js", "core/answers.js"], api2);
+  w2.localStorage.setItem("lingo.lang", "lt");
+  w2.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
+  await tick(); await tick();
+  const seg = t => [...w2.document.querySelectorAll(".seg button")].find(b => b.textContent === t);
+  console.log("язык восстановлен (lt):", langs[0] === "lt" && seg("Lietuvių").className === "on");
+  seg("English").click(); await tick(); await tick();
+  console.log("выбор English сохранён:", w2.localStorage.getItem("lingo.lang") === "en" && langs.at(-1) === "en");
+  seg("Все").click(); await tick(); await tick();
+  console.log("«Все» сбрасывает:", w2.localStorage.getItem("lingo.lang") === null && langs.at(-1) === null);
 })().catch(e => { console.error("ОШИБКА", e); process.exit(1); });
