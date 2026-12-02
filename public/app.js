@@ -117,11 +117,16 @@
     };
 
     if (ex === "flip") {
-      box.append(tagline(c), el("div", { class: "prompt" }, prompt), ...details(c, false));
-      actions.replaceChildren(el("button", { class: "btn sec", onclick: () => {
+      // Флип: касание карточки показывает ответ, отдельной кнопки нет.
+      const hint = el("div", { class: "note hint" }, S.session.flipHint);
+      box.classList.add("tap");
+      box.append(tagline(c), el("div", { class: "prompt" }, prompt), ...details(c, false), hint);
+      box.addEventListener("click", () => {
+        if (!box.classList.contains("tap")) return;
+        box.classList.remove("tap"); hint.remove();
         box.append(el("hr", { style: "width:100%;border:0;border-top:1px solid var(--line)" }), el("div", { class: "answer" }, answer), ...details(c, true));
         rateRow(true, null);
-      } }, S.session.show));
+      });
     } else if (ex === "typed") {
       const input = el("input", { autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", placeholder: S.session.yourAnswer });
       const targets = c.direction === "produce" ? [c.text, ...(c.accepted_answers || [])] : [c.translation];

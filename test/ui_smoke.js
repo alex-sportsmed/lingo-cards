@@ -43,7 +43,7 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
     if (opts.length) kind = "choice"; else if (input) kind = app.querySelector(".gap") ? "cloze" : "typed";
     seen.add(kind);
     const click = t => [...app.querySelectorAll("button")].find(b => b.textContent === t).click();
-    if (kind === "flip") { click("Показать ответ"); await tick(); chk(); [...w.document.querySelectorAll("button.good")][0].click(); }
+    if (kind === "flip") { app.querySelector(".card").click(); await tick(); chk(); [...w.document.querySelectorAll("button.good")][0].click(); }
     else if (kind === "choice") { opts[0].click(); await tick(); chk(); const b = w.document.querySelector("button.good, button.again"); b.click(); }
     else { const ru = {"собака":"dog","бросить":"give up","кошка":"cat"}; const key = app.querySelector(".note") ? app.querySelector(".note").textContent : app.querySelector(".prompt").textContent; input.value = ru[key] || "zzz"; click("Проверить"); await tick(); chk(); const g = w.document.querySelector("button.good"); (g || w.document.querySelector("button.again")).click(); }
     await tick(); const t2 = w.document.getElementById('app').textContent; await tick();
