@@ -1,17 +1,21 @@
 /* Нормализация текста для поиска дублей. Должна давать то же, что private.norm() в базе
-   (проверяется тестом test/test_norm_equiv.py): нижний регистр, прямые апострофы,
-   без точки / ! / ? / … в конце, одиночные пробелы. Диакритика сохраняется (ą č ę ė į š ų ū ž). */
+   (проверяется тестом test/test_norm_equiv.py): разметка подсветки {{N:…}} вырезана, нижний регистр,
+   прямые апострофы, любые пробельные символы (в т.ч. переносы строк) = одиночный пробел,
+   без точки / ! / ? / … в конце. Диакритика сохраняется (ą č ę ė į š ų ū ž).
+   Порядок шагов такой же, как в private.norm. Требует core/markup.js (в браузере — раньше этого файла). */
 (function (root) {
   "use strict";
   const L = (root.LingoCore = root.LingoCore || {});
 
+  const M = L.markup || (typeof require !== "undefined" ? require("./markup.js") : null);
+
   function norm(t) {
-    return String(t == null ? "" : t)
+    return M.strip(t)
       .replace(/[’‘`´]/g, "'")
       .toLowerCase()
+      .replace(/\s+/g, " ")
       .trim()
       .replace(/[.!?…]+$/, "")
-      .replace(/\s+/g, " ")
       .trim();
   }
 

@@ -12,6 +12,12 @@ SAMPLES = [
     "  I’m  USED to Waking up. ", "Я  привык  ", "Give  up.", "Really?!", "Ąžuolas Šiauliai!",
     "ĖŲŪŽ", "kava", "Kaip sekasi?", "be used to + V-ing", "don`t stop", "rock ´n´ roll",
     "wait…", "tab\tand\nnewline", "", "...", "  ", "Hello, world!!!", "it’s‘ ok",
+    # разметка подсветки и переносы строк
+    "važiuo{{1:k}}", "važiuoti\nvažiuo{{1:k}}\nvažiuo{{1:kime}}\nvažiuo{{1:kite}}", "{{2:A}}b{{3:C}}.",
+    "abc.\n", "abc\n\n", "\n\nabc  \n def\r\nghi", "a \n. ", "x.\n.\n", "line1\r\nline2!",
+    "{{1:}}", "a{{1:}}b", "{{1:abc", "abc}}", "{{4:x}}", "{{0:x}}", "{{12:x}}", "{{1:a{{2:b}}c}}", "{ {1:x} }",
+    "{{1:Ąžuolas}} ŠIAULIAI!", "{{1:it’s}}", "{{1:a\nb}}", "{{1:wait…}}…", "{{1:a}}{{2:b}}{{3:c}}", "{{ 1:a}}",
+    "tab\t.\t", "a\u00a0b", "a\u2003b", "\u00a0abc\u00a0",
 ]
 
 js = subprocess.run(

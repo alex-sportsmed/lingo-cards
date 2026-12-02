@@ -383,6 +383,178 @@ def _():
     return o is True and x is False and anon == "отказ" and p is not None, f"{o} {x} {anon} {p}"
 
 
+# --------------------------------------------------------------- one_way и разметка подсветки
+
+@test("11. one_way: после «хорошо» produce не создаётся; обычная единица рядом — создаётся")
+def _():
+    s = Session(OWNER)
+    ow = add_item(s, lang="lt", kind="phrase", text="važiuoti\nvažiuok", tr="ехать\nезжай", one_way=True)
+    plain = add_item(s, lang="lt", text="kava", tr="кофе")
+    review(s, card_of(s, ow), rating=3)
+    review(s, card_of(s, plain), rating=3)
+    easy = add_item(s, lang="lt", text="arbata", tr="чай", one_way=True)
+    review(s, card_of(s, easy), rating=4)
+    n_ow = s.q("select count(*) from public.cards where item_id=any(%s)", ([ow, easy],))[0][0]
+    p_ow = s.q("select count(*) from public.cards where item_id=any(%s) and direction='produce'", ([ow, easy],))[0][0]
+    p_plain = s.q("select count(*) from public.cards where item_id=%s and direction='produce'", (plain,))[0][0]
+    flag = s.q("select one_way from public.items where id=%s", (plain,))[0][0]
+    s.close()
+    return n_ow == 2 and p_ow == 0 and p_plain == 1 and flag is False, f"карточек one_way={n_ow}, produce у one_way={p_ow}, у обычной={p_plain}, флаг по умолчанию={flag}"
+
+
+@test("11. смена one_way у единицы с готовой produce-карточкой её не трогает")
+def _():
+    s = Session(OWNER)
+    it = add_item(s, text="g2", tr="х")
+    review(s, card_of(s, it), rating=3)
+    s.q("update public.items set one_way = true where id=%s", (it,))
+    n = s.q("select count(*) from public.cards where item_id=%s", (it,))[0][0]
+    s.close()
+    return n == 2, f"карточек после смены флага: {n}"
+
+
+@test("11. study_queue отдаёт one_way (и текст с переносами) в результате")
+def _():
+    s = Session(OWNER)
+    add_item(s, lang="lt", kind="phrase", text="a\nb", tr="x\ny", one_way=True)
+    add_item(s, lang="lt", text="kava", tr="кофе")
+    rows = s.q("select text, one_way from public.study_queue('lt')")
+    s.close()
+    d = dict(rows)
+    return d.get("a\nb") is True and d.get("kava") is False, f"{rows}"
+
+
+@test("11. text_norm без разметки и с переносами; дубль с разметкой и без отвергается")
+def _():
+    s = Session(OWNER)
+    a = add_item(s, lang="lt", text="važiuoti\nvažiuo{{1:k}}", tr="ехать\nезжай")
+    row = s.q("select text_norm, translation_norm from public.items where id=%s", (a,))[0]
+    ok_norm = row == ("važiuoti važiuok", "ехать езжай")
+    s.close()
+    s2 = Session(OWNER)
+    add_item(s2, lang="lt", kind="phrase", text="važiuoti važiuok", tr="ехать\nезжай")
+    try:
+        add_item(s2, lang="lt", kind="phrase", text="važiuoti\nvažiuo{{1:k}}", tr="ехать езжай")
+        dup = "не заблокировано"
+    except Denied as e:
+        dup = str(e)
+    s2.close()
+    return ok_norm and "items_no_dupes" in dup, f"{row}, {dup}"
+
+
+# --------------------------------------------------------------- миграция 002 поверх старой схемы
+
+import subprocess  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+OLD_REF = "0a7e175"   # последний коммит до one_way: схема без поля one_way
+OLD_DB = "lingo_old"
+BASE = "host=/tmp/pgtest port=55432 user=postgres"
+
+
+def run_sql(dbname, sql):
+    with psycopg.connect(f"{BASE} dbname={dbname}", autocommit=True) as c:
+        c.execute(sql)
+
+
+def migration_check():
+    try:
+        old_schema = subprocess.run(["git", "-C", str(ROOT), "show", f"{OLD_REF}:supabase/schema.sql"],
+                                    capture_output=True, text=True, check=True).stdout
+    except (subprocess.CalledProcessError, FileNotFoundError) as e:
+        return False, f"не удалось взять старую схему из git ({OLD_REF}): {e}"
+    migration = (ROOT / "supabase" / "migrations" / "002_one_way.sql").read_text()
+    shim = "\n".join(l for l in (ROOT / "test" / "supabase_shim.sql").read_text().splitlines()
+                     if not l.startswith("create role"))
+    with psycopg.connect(f"{BASE} dbname=postgres", autocommit=True) as c:
+        c.execute(f"drop database if exists {OLD_DB} with (force)")
+        c.execute(f"create database {OLD_DB}")
+    try:
+        run_sql(OLD_DB, shim)
+        run_sql(OLD_DB, "revoke all on schema public from public")
+        run_sql(OLD_DB, old_schema)
+        run_sql(OLD_DB, (ROOT / "test" / "seed.sql").read_text())
+        # наполняем старую базу: обычные единицы, повторы (есть produce), единица с хвостовым переносом
+        with psycopg.connect(f"{BASE} dbname={OLD_DB}", autocommit=True) as c:
+            c.execute("select set_config('request.jwt.claim.sub', %s, false)", (OWNER,))
+            ids = [c.execute("insert into public.items (lang, kind, text, translation, mnemonic) values (%s,%s,%s,%s,%s) returning id",
+                             (lg, k, t, tr, mn)).fetchone()[0]
+                   for lg, k, t, tr, mn in [("en", "word", "cat", "кошка", "кот"), ("lt", "word", "kava", "кофе", None),
+                                            ("lt", "phrase", "labas\nrytas.\n", "доброе утро", None)]]
+            cid = c.execute("select id from public.cards where item_id=%s", (ids[0],)).fetchone()[0]
+            c.execute("select public.apply_review(gen_random_uuid(), %s, '2026-11-30 10:00+02', 'flip', 3::smallint, null, null, 'review', 1, 2.5, 1, 0)", (cid,))
+            before = c.execute("select (select count(*) from public.items), (select count(*) from public.cards), (select count(*) from public.reviews)").fetchone()
+            snap = c.execute("select id, text, translation, mnemonic, status, updated_at from public.items order by id").fetchall()
+            old_norm = c.execute("select text_norm from public.items where id=%s", (ids[2],)).fetchone()[0]
+            has_col = c.execute("select count(*) from information_schema.columns where table_name='items' and column_name='one_way'").fetchone()[0]
+        if has_col != 0:
+            return False, "в старой схеме уже есть one_way — неверный OLD_REF"
+
+        run_sql(OLD_DB, migration)
+        with psycopg.connect(f"{BASE} dbname={OLD_DB}", autocommit=True) as c:
+            c.execute("select set_config('request.jwt.claim.sub', %s, false)", (OWNER,))
+            after = c.execute("select (select count(*) from public.items), (select count(*) from public.cards), (select count(*) from public.reviews)").fetchone()
+            snap2 = c.execute("select id, text, translation, mnemonic, status, updated_at from public.items order by id").fetchall()
+            # данные не меняются; updated_at — только у строки, чей text_norm пересчитан триггером
+            changed = [a[0] for a, b in zip(snap, snap2) if a[:5] != b[:5]]
+            touched = [a[0] for a, b in zip(snap, snap2) if a[5] != b[5]]
+            flags = c.execute("select count(*) from public.items where one_way").fetchone()[0]
+            new_norm = c.execute("select text_norm from public.items where id=%s", (ids[2],)).fetchone()[0]
+            produce = c.execute("select count(*) from public.cards where direction='produce'").fetchone()[0]
+            # новая функциональность на мигрированной базе
+            ow = c.execute("insert into public.items (lang, kind, text, translation, one_way) values ('lt','phrase','a\nb','x\ny', true) returning id").fetchone()[0]
+            ocid = c.execute("select id from public.cards where item_id=%s", (ow,)).fetchone()[0]
+            c.execute("select public.apply_review(gen_random_uuid(), %s, '2026-11-30 10:00+02', 'flip', 4::smallint, null, null, 'review', 4, 2.65, 1, 0)", (ocid,))
+            ow_produce = c.execute("select count(*) from public.cards where item_id=%s and direction='produce'", (ow,)).fetchone()[0]
+            c.execute("select public.apply_review(gen_random_uuid(), %s, '2026-11-30 11:00+02', 'flip', 3::smallint, null, null, 'review', 1, 2.5, 1, 0)", (cid,))
+            plain_produce = c.execute("select count(*) from public.cards where item_id=%s and direction='produce'", (ids[0],)).fetchone()[0]
+            cols = c.execute("select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='study_queue'").fetchone()[0]
+
+        run_sql(OLD_DB, migration)          # повторный запуск
+        with psycopg.connect(f"{BASE} dbname={OLD_DB}", autocommit=True) as c:
+            c.execute("select set_config('request.jwt.claim.sub', %s, false)", (OWNER,))
+            snap3 = c.execute("select id, text, translation, mnemonic, status, updated_at from public.items where id <> %s order by id", (ow,)).fetchall()
+            again_ok = snap3 == snap2
+            # права на study_queue: аноним не вызывает, authenticated вызывает
+            priv = c.execute("select has_function_privilege('anon', 'public.study_queue(text, timestamptz)', 'execute'), has_function_privilege('authenticated', 'public.study_queue(text, timestamptz)', 'execute')").fetchone()
+            sig_old = [r[0] for r in c.execute(
+                "select md5(pg_get_functiondef(p.oid)) from pg_proc p join pg_namespace n on n.oid=p.pronamespace "
+                "where (n.nspname, p.proname) in (('public','apply_review'),('public','study_queue'),('private','norm')) order by p.proname").fetchall()]
+            cols_old = c.execute("select column_name, data_type, is_nullable, column_default from information_schema.columns where table_schema='public' and table_name='items' order by column_name").fetchall()
+        # схема целиком (schema.sql) даёт то же состояние
+        with psycopg.connect(f"{BASE} dbname=lingo", autocommit=True) as c:
+            sig_new = [r[0] for r in c.execute(
+                "select md5(pg_get_functiondef(p.oid)) from pg_proc p join pg_namespace n on n.oid=p.pronamespace "
+                "where (n.nspname, p.proname) in (('public','apply_review'),('public','study_queue'),('private','norm')) order by p.proname").fetchall()]
+            cols_new = c.execute("select column_name, data_type, is_nullable, column_default from information_schema.columns where table_schema='public' and table_name='items' order by column_name").fetchall()
+            priv_new = c.execute("select has_function_privilege('anon', 'public.study_queue(text, timestamptz)', 'execute'), has_function_privilege('authenticated', 'public.study_queue(text, timestamptz)', 'execute')").fetchone()
+        problems = []
+        if before != after: problems.append(f"счётчики изменились: {before} → {after}")
+        if changed: problems.append(f"изменились данные строк: {changed}")
+        if touched != [ids[2]]: problems.append(f"updated_at изменился не только у пересчитанной строки: {touched}")
+        if flags != 0: problems.append("у старых строк one_way=true")
+        if produce != 1: problems.append(f"produce-карточек {produce}, ожидалась 1")
+        if old_norm == new_norm: problems.append("text_norm не пересчитан")
+        if new_norm != "labas rytas": problems.append(f"text_norm = {new_norm!r}")
+        if ow_produce != 0: problems.append("после миграции one_way создал produce")
+        if plain_produce != 1: problems.append("после миграции обычная единица не создала produce")
+        if cols != 1: problems.append(f"study_queue: {cols} перегрузок")
+        if not again_ok: problems.append("повторный запуск изменил данные")
+        if priv != (False, True) or priv_new != (False, True): problems.append(f"права на study_queue: миграция {priv}, схема {priv_new}")
+        if sig_old != sig_new: problems.append("функции после миграции отличаются от schema.sql")
+        if cols_old != cols_new: problems.append("столбцы items после миграции отличаются от schema.sql")
+        return not problems, "; ".join(problems) or "ok"
+    finally:
+        with psycopg.connect(f"{BASE} dbname=postgres", autocommit=True) as c:
+            c.execute(f"drop database if exists {OLD_DB} with (force)")
+
+
+@test("12. миграция 002 поверх старой схемы: данные целы, повторный запуск безопасен, результат = schema.sql")
+def _():
+    return migration_check()
+
+
 if __name__ == "__main__":
     width = max(len(n) for _, n, _ in results)
     fails = 0

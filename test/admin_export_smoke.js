@@ -9,16 +9,20 @@ const items = [
   { ...base, id: "a", lang: "en", kind: "word", text: "cat", translation: "кошка", tags: ["занятие 1"], examples: ["The [[cat]] sleeps, quietly."], mnemonic: "кот" },
   { ...base, id: "b", lang: "en", kind: "expression", subtype: "phrasal_verb", lemma: "give up", text: "give up", translation: "бросить", tags: ["занятие 1", "глаголы"], accepted_answers: ["gave up", "given up"] },
   { ...base, id: "c", lang: "lt", kind: "phrase", text: "Labas rytas", translation: "доброе утро", tags: ["занятие 2"], note: 'говорят "до обеда"' },
+  { ...base, id: "d", lang: "lt", kind: "phrase", text: "važiuoti\nvažiuo{{1:k}}\nvažiuo{{1:kime}}\nvažiuo{{1:kite}}", translation: "ехать\nезжай\nедемте\nезжайте", tags: ["глаголы"], one_way: true, note: "повелит.\nнаклонение" },
 ].map(i => ({ ...i, text_norm: i.text.toLowerCase(), translation_norm: i.translation.toLowerCase() }));
+const patches = [];
 const files = [];
 (async () => {
   const dom = new JSDOM(`<body class="admin"><main id="app"></main></body>`, { runScripts: "outside-only", url: "https://x.test/admin.html" });
   const w = dom.window;
   w.alert = () => {};
+  w.HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  w.HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); this.dispatchEvent(new w.Event("close")); };
   w.URL.createObjectURL = b => { const id = "blob:" + files.length; files.push({ blob: b }); return id; };
   w.HTMLAnchorElement.prototype.click = function () { files.find((f, i) => "blob:" + i === this.getAttribute("href")).name = this.getAttribute("download"); };
-  w.api = { session: async () => ({}), isOwner: async () => true, items: async () => items, settings: async () => ({ last_export_at: new Date().toISOString() }) };
-  for (const s of ["strings.js", "core/normalize.js", "core/import.js"]) w.eval(read(s));
+  w.api = { session: async () => ({}), isOwner: async () => true, items: async () => items, updateItem: async (id, patch) => { patches.push({ id, patch }); return {}; }, insertItems: async rows => { patches.push({ insert: rows }); return []; }, settings: async () => ({ last_export_at: new Date().toISOString() }) };
+  for (const s of ["strings.js", "core/markup.js", "core/normalize.js", "core/answers.js", "core/import.js"]) w.eval(read(s));
   w.eval(read("admin.js"));
   await tick(); await tick();
   const $ = q => [...w.document.querySelectorAll(q)];
@@ -50,4 +54,44 @@ const files = [];
   const r2 = parse(f.csv);
   ok(r2.length === 1 && r2[0].text === "Labas rytas" && r2[0].note === 'говорят "до обеда"', "выгружена только выбранная строка, кавычки целы");
   ok(f.name.startsWith("lingo-set-"), "имя без фильтров: " + f.name);
+
+  // список: многострочный text → «строка1 / строка2 …» без разметки
+  const cells = $("tbody tr").map(tr => tr.children[1].textContent);
+  ok(cells[3] === "važiuoti / važiuok / važiuokime / važiuokite", "список: многострочный text в одну строку без разметки: " + cells[3]);
+  ok($("tbody tr")[3].children[2].textContent === "ехать / езжай / едемте / езжайте", "список: перевод тоже в одну строку");
+
+  // выгрузка парадигмы читается импортом обратно с one_way, переносами и разметкой
+  const dsel = $("tbody input[type=checkbox]"); dsel.forEach(b => { b.checked = false; b.dispatchEvent(new w.Event("change")); });
+  await tick();
+  const b4 = $("tbody input[type=checkbox]")[3]; b4.checked = true; b4.dispatchEvent(new w.Event("change")); await tick();
+  btn("Экспорт выбранных").click(); await tick();
+  f = await text();
+  ok(/^lang,.*,tags,one_way\n/.test(f.csv) && /,yes\n$/.test(f.csv), "CSV: столбец one_way, yes у парадигмы");
+  const [it4] = parse(f.csv);
+  ok(it4.one_way === true && it4.text === items[3].text && it4.translation === items[3].translation && it4.note === "повелит.\nнаклонение", "парадигма: one_way, переносы и разметка переживают экспорт → импорт");
+
+  // диалог правки: textarea, флажок, живой предпросмотр с цветами
+  $("tbody tr")[3].click(); await tick();
+  const dlg = w.document.querySelector("dialog");
+  const tas = [...dlg.querySelectorAll("textarea")];
+  ok(tas[0].rows === 4 && tas[1].rows === 4 && tas[0].value === items[3].text && tas[1].value === items[3].translation, "text и translation — textarea rows=4 с переносами");
+  const cb = [...dlg.querySelectorAll("input[type=checkbox]")][0];
+  ok(cb && cb.checked && /Только в одну сторону/.test(cb.parentNode.textContent), "флажок «Только в одну сторону» отмечен");
+  const pv = dlg.querySelector(".preview");
+  ok([...pv.querySelectorAll("span")].map(x => x.className).join() === "hl1,hl1,hl1", "предпросмотр: цветные спаны");
+  ok(/\{\{1:k\}\}/.test(dlg.textContent), "подсказка про разметку {{1:k}}");
+  tas[0].value = "x{{2:y}}z{{9:w}}"; tas[0].dispatchEvent(new w.Event("input"));
+  ok(pv.querySelector("span.hl2") && pv.textContent.includes("{{9:w}}") && /от 1 до 3/.test(pv.textContent), "предпросмотр обновляется при вводе; N вне 1..3 — текст и предупреждение");
+  tas[0].value = "važiuoti\nvažiuo{{1:k}}"; tas[0].dispatchEvent(new w.Event("input"));
+  tas[1].value = "ехать\nезжай{{2:!}}"; 
+  [...dlg.querySelectorAll("button")].find(b => b.textContent === "Сохранить").click(); await tick(); await tick();
+  const sv = patches.find(p => p.id === "d");
+  ok(sv && sv.patch.one_way === true && sv.patch.translation === "ехать\nезжай!" && sv.patch.text === "važiuoti\nvažiuo{{1:k}}", "сохранение: one_way=true, разметка вырезана из перевода");
+
+  // обычная единица: one_way в запрос не попадает вовсе
+  $("tbody tr")[0].click(); await tick();
+  const dlg2 = w.document.querySelector("dialog");
+  [...dlg2.querySelectorAll("button")].find(b => b.textContent === "Сохранить").click(); await tick(); await tick();
+  const sv2 = patches.find(p => p.id === "a");
+  ok(sv2 && !("one_way" in sv2.patch), "обычная единица: one_way в update не отправляется");
 })().catch(e => { console.error("ОШИБКА", e); process.exit(1); });

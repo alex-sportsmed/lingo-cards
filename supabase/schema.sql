@@ -30,16 +30,20 @@ as $$
 $$;
 
 -- Нормализация для поиска дублей. Должна совпадать с core/normalize.js
--- (проверяется тестом): нижний регистр, прямые апострофы, без точки/!/?/…
--- в конце, одиночные пробелы. Диакритика (литовские ą č ę ė į š ų ū ž) сохраняется.
+-- (проверяется тестом): разметка подсветки {{N:abc}} (N = 1..3) вырезана до abc,
+-- нижний регистр, прямые апострофы, любые пробельные символы (в т.ч. переносы строк)
+-- = одиночный пробел, без точки/!/?/… в конце. Диакритика (ą č ę ė į š ų ū ž) сохраняется.
+-- Порядок шагов тот же, что в JS. Копия этой функции есть в supabase/migrations/002_one_way.sql.
 create function private.norm(t text) returns text
 language sql immutable set search_path = ''
 as $$
   select btrim(regexp_replace(
-           regexp_replace(
-             btrim(lower(translate(coalesce(t, ''), '’‘`´', repeat(chr(39), 4)))),
-             '[.!?…]+$', ''),
-           '\s+', ' ', 'g'))
+           btrim(regexp_replace(
+             lower(translate(
+               regexp_replace(coalesce(t, ''), '\{\{[1-3]:([^{}]*)\}\}', '\1', 'g'),
+               '’‘`´', repeat(chr(39), 4))),
+             '\s+', ' ', 'g')),
+           '[.!?…]+$', ''))
 $$;
 
 -- Начало «учебного дня» (по умолчанию 04:00 по Europe/Vilnius) для момента p_ts.
@@ -75,6 +79,8 @@ create table public.items (
   status             text not null default 'active' check (status in ('draft', 'active', 'archived')),
   created_at         timestamptz not null default now(),
   updated_at         timestamptz not null default now(),
+  -- одна карточка (оригинал → русский), без обратной: например, парадигма литовского глагола
+  one_way            boolean not null default false,
   -- выражения — только английские; подтип нужен выражению и только ему
   check (kind <> 'expression' or lang = 'en'),
   check (kind <> 'expression' or subtype is not null),
@@ -231,8 +237,10 @@ begin
   where id = p_card_id
     and (last_reviewed_at is null or last_reviewed_at <= p_reviewed_at);
 
-  -- Первая оценка «хорошо» или «легко» по recognize открывает produce на следующий учебный день.
-  if v_card.direction = 'recognize' and p_rating >= 3 then
+  -- Первая оценка «хорошо» или «легко» по recognize открывает produce на следующий учебный день
+  -- (кроме единиц «только в одну сторону»).
+  if v_card.direction = 'recognize' and p_rating >= 3
+     and not (select i.one_way from public.items i where i.id = v_card.item_id) then
     insert into public.cards (item_id, direction, due_at)
     values (v_card.item_id, 'produce',
             private.day_start(p_reviewed_at + interval '1 day', v_tz, v_hour))
@@ -262,7 +270,7 @@ returns table (
   card_id uuid, item_id uuid, direction text, state text, due_at timestamptz,
   interval_days int, ease numeric, reps int, lapses int, is_new boolean, is_hard boolean,
   lang text, kind text, subtype text, lemma text, text text, translation text,
-  examples text[], accepted_answers text[], mnemonic text, note text)
+  examples text[], accepted_answers text[], mnemonic text, note text, one_way boolean)
 language plpgsql stable set search_path = ''
 as $$
 declare
@@ -306,7 +314,7 @@ begin
   select p.id, p.item_id, p.direction, p.state, p.due_at, p.interval_days, p.ease, p.reps, p.lapses,
          p.is_new, (p.lapses >= v_hard),
          i.lang, i.kind, i.subtype, i.lemma, i.text, i.translation,
-         i.examples, i.accepted_answers, i.mnemonic, i.note
+         i.examples, i.accepted_answers, i.mnemonic, i.note, i.one_way
   from pick p join public.items i on i.id = p.item_id
   order by p.part, p.sort_key, p.id;
 end $$;

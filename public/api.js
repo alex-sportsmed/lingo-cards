@@ -40,11 +40,17 @@
     pool: () => all(() => sb.from("items").select("id,lang,kind,text,translation").eq("status", "active").order("id")),
 
     items: () => all(() => sb.from("items").select("*, cards(direction,state,due_at,interval_days,ease,reps,lapses)").order("created_at", { ascending: false }).order("id")),
+    /* one_way уходит в базу только когда true: до запуска миграции 002 приложение работает, пока такой нет.
+       Единицы с флажком идут отдельными пачками: при разных наборах ключей supabase-js подставил бы null. */
     async insertItems(rows) {
       const out = [];
-      for (let i = 0; i < rows.length; i += 200) out.push(...unwrap(await sb.from("items").insert(rows.slice(i, i + 200)).select("id")));
+      const plain = rows.filter(r => !r.one_way).map(({ one_way, ...r }) => r);
+      const oneWay = rows.filter(r => r.one_way);
+      for (const group of [plain, oneWay])
+        for (let i = 0; i < group.length; i += 200) out.push(...unwrap(await sb.from("items").insert(group.slice(i, i + 200)).select("id")));
       return out;
     },
+    /* patch.one_way админка кладёт только если он true или его нужно снять у уже one_way-единицы */
     updateItem: async (id, patch) => unwrap(await sb.from("items").update(patch).eq("id", id).select().single()),
     async exportAll() {
       const [items, cards, reviews] = await Promise.all([

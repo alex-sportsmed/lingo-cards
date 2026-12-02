@@ -9,20 +9,24 @@
 - Нет: TPR, ИИ-автозаполнение по API, звук, push, картинки, много пользователей. Автоперевод при создании карточки (DeepL Free, Claude API) рассмотрен и отклонён 30.11.2026: переводы — через импорт из чата.
 - Наполнение: пакетный импорт CSV/JSON (списки через `|`), по умолчанию черновики; запрос для чата лежит во вкладке «Импорт».
 - `mnemonic` — свободный текст у любой единицы.
+- Карточка-парадигма (литовский глагол: все формы столбиком на одной карточке): флажок `items.one_way` — одна карточка recognize, produce не создаётся, только флип. Меняющиеся окончания подсвечиваются разметкой `{{1:k}}` (цвет 1–3) в поле `text`; в `translation` разметка не показывается. Переносы строк в `text`/`translation` показываются как есть.
 - Метрика: ≥80% дней месяца без просрочки к вечеру; retention зрелых карточек ≥85%.
 - Допущения (не подтверждены): produce-карточка создаётся после первой «хорошо/легко» на recognize; лимиты 10/10 новых и 200 повторов; день с 04:00 Europe/Vilnius; «трудная» при 3 «снова»; один пропуск на cloze (первый `[[…]]`).
 
 ## Структура
+- `supabase/migrations/002_one_way.sql` — миграция для живой базы (one_way, новая `private.norm`, `apply_review`, `study_queue` + `one_way`); идемпотентна, запускается вручную в SQL Editor. `schema.sql` = старая схема + эта миграция (тест 12 в `test_db.py` сверяет).
 - `supabase/schema.sql` — таблицы items → cards → reviews, settings; RLS «только владелец» (`private.is_owner()`); функции `apply_review` (идемпотентна по id отметки), `study_queue`, `today_stats`, `ping`, `am_i_owner`. `setup_owner.sql` — внести email владельца.
-- `public/core/` — чистая логика (SM-2, normalize, answers/cloze/choice, import). SM-2 считается в JS, база только проверяет диапазоны.
+- `public/core/` — чистая логика (SM-2, normalize, answers/cloze/choice, import, markup — разбор разметки подсветки: `parse/strip/validate/nodes`; подключать раньше normalize и import). SM-2 считается в JS, база только проверяет диапазоны.
 - `public/app.js` — экран практики; `public/admin.js` — админка; `public/api.js` — Supabase; `worker/index.mjs` — суточный keepalive (`/api/health`).
-- Тесты: `node --test test/core.test.js`; `bash test/pg_up.sh && python3 -I test/test_db.py` (локальный Postgres 16, 20 тестов); `python3 -I test/test_norm_equiv.py`; `node test/ui_smoke.js` и `node test/admin_export_smoke.js` (нужен `npm i --no-save jsdom`).
+- Тесты: `node --test test/core.test.js`; `bash test/pg_up.sh && python3 -I test/test_db.py` (локальный Postgres 16, 25 тестов); `python3 -I test/test_norm_equiv.py`; `node test/ui_smoke.js` и `node test/admin_export_smoke.js` (нужен `npm i --no-save jsdom`; `ui_smoke` проверяет и парадигму: цветные спаны, флип без обратной карточки).
 - На Mac: `brew install postgresql@16`; Python-тесты через `.venv/bin/python3 -I …` (`python3 -m venv .venv && .venv/bin/pip install "psycopg[binary]"`; `-I` не видит пакеты из `pip --user`). `pg_up.sh` сам выбирает Linux/Mac.
 
 ## Ловушки
 - Нормализация текста живёт в двух местах (`private.norm` и `core/normalize.js`) — менять только вместе, тест сверяет.
 - Ключ `sb_publishable_…` не JWT: слать только в `apikey`, в `Authorization` нельзя (401). Worker это учитывает.
 - На бесплатном плане Supabase нельзя править шаблон письма, поэтому вход по email + пароль (код по почте невозможен без своего SMTP).
+- Разметка подсветки и нормализация живут в двух местах: токен `{{N:…}}` (N 1–3, без `{}` внутри, без вложенности) вырезается и в `core/markup.js`/`core/normalize.js`, и в `private.norm` (регэксп `\{\{[1-3]:([^{}]*)\}\}`); любые пробельные символы, включая переносы, = один пробел. Менять только вместе в трёх местах (JS, `schema.sql`, последняя миграция), `test_norm_equiv.py` сверяет. Подсветку рисовать только через `markup.nodes` (DOM, не innerHTML).
+- `one_way` уходит в insert/update только когда `true` (приложение работает и до миграции); исключение — снятие флажка у уже one_way-единицы. Вставка пачкой с разным набором ключей даёт null (supabase-js), поэтому `api.insertItems` делит на пачки с флагом и без. `study_queue` меняет набор столбцов — её пересоздают через drop + create и заново выдают grant.
 - Пустые значения в DOM: `append(null/false)` печатает «null/false» — фильтровать (см. `details()` в app.js).
 - Секреты в файлы вставлять командой Terminal со скрытым вводом (`read -rs`), не просить править команду руками. Команды Terminal — в отдельных блоках.
 - Ничего не удаляется: единицы/карточки только архивируются, reviews — только insert.

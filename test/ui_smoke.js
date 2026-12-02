@@ -28,7 +28,7 @@ const api = {
 };
 function chk(){ const t=W.document.getElementById('app').textContent; if (/null|false|undefined|\[object/.test(t)) { console.log('МУСОР ПОСЛЕ ОТВЕТА:', t); process.exit(1);} }
 (async () => {
-  const w = globalThis.W = mk(`<main id="app"></main>`, ["core/normalize.js", "core/sm2.js", "core/answers.js"], api);
+  const w = globalThis.W = mk(`<main id="app"></main>`, ["core/markup.js", "core/normalize.js", "core/sm2.js", "core/answers.js"], api);
   w.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
   await tick(); await tick();
   const seen = new Set(); let guard = 0;
@@ -58,7 +58,7 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   // Язык запоминается: восстановление при загрузке, сохранение при выборе, «Все» очищает.
   const langs = [];
   const api2 = { ...api, queue: async l => { langs.push(l); return items.map(x => ({ ...x })); } };
-  const w2 = mk(`<main id="app"></main>`, ["core/normalize.js", "core/sm2.js", "core/answers.js"], api2);
+  const w2 = mk(`<main id="app"></main>`, ["core/markup.js", "core/normalize.js", "core/sm2.js", "core/answers.js"], api2);
   w2.localStorage.setItem("lingo.lang", "lt");
   w2.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
   await tick(); await tick();
@@ -68,4 +68,49 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   console.log("выбор English сохранён:", w2.localStorage.getItem("lingo.lang") === "en" && langs.at(-1) === "en");
   seg("Все").click(); await tick(); await tick();
   console.log("«Все» сбрасывает:", w2.localStorage.getItem("lingo.lang") === null && langs.at(-1) === null);
+
+  // Парадигма: one_way-карточка с подсветкой, переносами строк и разметкой в translation.
+  const paradigm = { card_id: "p1", item_id: "ip1", direction: "recognize", state: "new", interval_days: 0, ease: 2.5, reps: 0, lapses: 0, is_new: true, lang: "lt", kind: "phrase", subtype: null, text: "važiuoti\nvažiuo{{1:k}}\nvažiuo{{1:kime}}\nvažiuo{{2:kite}}", translation: "ехать\nезжай{{3:!}}\nедемте\nезжайте", examples: [], accepted_answers: [], mnemonic: "вожу-ок", note: "повелительное\nнаклонение", one_way: true };
+  const plainEn = { ...items[0], card_id: "p2", text: "{{1:big}} <b>cat</b>", one_way: false };   // en с разметкой в text: тоже только флип
+  const sent3 = [];
+  const api3 = { ...api, queue: async () => [{ ...paradigm }, { ...plainEn }], review: async r => { sent3.push(r); return { sent: true }; } };
+  const w3 = mk(`<main id="app"></main>`, ["core/markup.js", "core/normalize.js", "core/sm2.js", "core/answers.js"], api3);
+  w3.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
+  await tick(); await tick();
+  const A3 = () => w3.document.getElementById("app");
+  const junk = () => /null|false|undefined|\[object/.test(A3().textContent);
+  const ok = (c, label) => { console.log((c ? "OK   " : "FAIL ") + label); if (!c) process.exitCode = 1; };
+  let prompt = A3().querySelector(".prompt");
+  const spans = [...prompt.querySelectorAll("span")];
+  ok(spans.map(x => x.className + ":" + x.textContent).join("|") === "hl1:k|hl1:kime|hl2:kite", "лицевая сторона: цветные спаны hl1/hl2");
+  ok(prompt.textContent === "važiuoti\nvažiuok\nvažiuokime\nvažiuokite", "лицевая сторона: переносы сохранены, разметки {{ }} нет");
+  ok(/multi/.test(prompt.className), "многострочная карточка получила класс multi");
+  ok(!junk() && !/\{\{|\}\}/.test(A3().textContent), "лицевая сторона без null/false/undefined/[object и без {{ }}");
+  ok(!A3().querySelector("input") && !A3().querySelector("button.opt"), "флип: ни ввода, ни выбора");
+  ok(!!A3().querySelector(".card.tap"), "карточка ждёт касания");
+  const before = A3().querySelectorAll(".prompt").length;
+  A3().querySelector(".card").click(); await tick();
+  const ans = A3().querySelector(".answer");
+  ok(ans && ans.textContent === "ехать\nезжай!\nедемте\nезжайте" && !ans.querySelector("span"), "оборот: перевод без разметки и без подсветки");
+  ok(A3().querySelectorAll(".prompt").length === before && A3().querySelectorAll(".answer").length === 1, "обратной карточки нет: одна лицевая и один оборот");
+  const order = [...A3().querySelector(".card").children].map(x => x.className.split(" ")[0]).filter(c => ["answer", "note", "mn"].includes(c));
+  order.splice(0, order.indexOf("answer"));   // мнемоника новой карточки показана и на лице — смотрим только оборот
+  ok(order.join(",") === "answer,note,mn", "порядок на обороте: перевод, заметка, мнемоника (" + order.join(",") + ")");
+  ok(!junk(), "оборот без мусора");
+  w3.document.querySelector("button.good").click(); await tick(); await tick();
+  ok(sent3.length === 1 && sent3[0].card_id === "p1" && sent3[0].exercise === "flip" && sent3[0].rating === 3, "отметка flip:3 отправлена");
+  // вторая — en с разметкой и HTML-подобным текстом: флип, никаких тегов в DOM
+  prompt = A3().querySelector(".prompt");
+  ok(prompt && prompt.querySelector("span.hl1") && !A3().querySelector("b") && prompt.textContent === "big <b>cat</b>", "HTML из данных не интерпретируется (textContent)");
+  ok(!A3().querySelector("input") && !A3().querySelector("button.opt"), "en-карточка с разметкой — только флип");
+  A3().querySelector(".card").click(); await tick();
+  w3.document.querySelector("button.good").click(); await tick(); await tick();
+  ok(A3().textContent.includes("На сегодня всё") && sent3.length === 2, "очередь закончилась, обратных карточек не появилось");
+
+  // Старый ответ базы (до миграции, без поля one_way): многострочный текст всё равно идёт как парадигма.
+  const legacy = { ...paradigm, card_id: "p3" }; delete legacy.one_way;
+  const w4 = mk(`<main id="app"></main>`, ["core/markup.js", "core/normalize.js", "core/sm2.js", "core/answers.js"], { ...api, queue: async () => [legacy] });
+  w4.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
+  await tick(); await tick();
+  ok(w4.document.querySelectorAll(".prompt span.hl1").length === 2 && !w4.document.querySelector("input"), "без поля one_way (до миграции): многострочный текст — флип с подсветкой");
 })().catch(e => { console.error("ОШИБКА", e); process.exit(1); });

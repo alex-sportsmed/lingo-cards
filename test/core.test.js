@@ -6,6 +6,7 @@ const assert = require("node:assert/strict");
 const { norm, dupeKey } = require("../public/core/normalize.js");
 const sm2 = require("../public/core/sm2.js");
 const A = require("../public/core/answers.js");
+const M = require("../public/core/markup.js");
 const I = require("../public/core/import.js");
 
 // ---------------------------------------------------------------- нормализация (4)
@@ -248,4 +249,161 @@ test("импорт: выражение без разметки — предуп�
 test("импорт: пустой ввод и мусор", () => {
   assert.deepEqual(I.parseInput("   "), []);
   assert.throws(() => I.parseInput("[not json"));
+});
+
+// ---------------------------------------------------------------- разметка подсветки
+
+test("markup.parse: сегменты и цвета", () => {
+  assert.deepEqual(M.parse("važiuo{{1:k}}"), [{ text: "važiuo", hl: 0 }, { text: "k", hl: 1 }]);
+  assert.deepEqual(M.parse("{{2:a}}-{{3:b}}-{{1:c}}"), [
+    { text: "a", hl: 2 }, { text: "-", hl: 0 }, { text: "b", hl: 3 }, { text: "-", hl: 0 }, { text: "c", hl: 1 }]);
+  assert.deepEqual(M.parse("без разметки"), [{ text: "без разметки", hl: 0 }]);
+  assert.deepEqual(M.parse("a\nb {{1:c}}\nd"), [{ text: "a\nb ", hl: 0 }, { text: "c", hl: 1 }, { text: "\nd", hl: 0 }]);
+  assert.deepEqual(M.parse(""), []);
+  assert.deepEqual(M.parse(null), []);
+});
+
+test("markup.parse: граничные случаи — пустой фрагмент, вложенность, незакрытая, N вне 1..3", () => {
+  assert.deepEqual(M.parse("a{{1:}}b"), [{ text: "a", hl: 0 }, { text: "b", hl: 0 }]);          // пустой фрагмент пропадает
+  assert.deepEqual(M.parse("{{1:a{{2:b}}c}}"), [{ text: "{{1:a", hl: 0 }, { text: "b", hl: 2 }, { text: "c}}", hl: 0 }]); // вложенность: внутренний токен, остальное — текст
+  assert.deepEqual(M.parse("{{1:abc"), [{ text: "{{1:abc", hl: 0 }]);                            // незакрытая
+  assert.deepEqual(M.parse("abc}}"), [{ text: "abc}}", hl: 0 }]);
+  assert.deepEqual(M.parse("{{4:x}}"), [{ text: "{{4:x}}", hl: 0 }]);                            // N вне диапазона
+  assert.deepEqual(M.parse("{{0:x}}"), [{ text: "{{0:x}}", hl: 0 }]);
+  assert.deepEqual(M.parse("{{12:x}}"), [{ text: "{{12:x}}", hl: 0 }]);
+  assert.deepEqual(M.parse("{ {1:x} }"), [{ text: "{ {1:x} }", hl: 0 }]);
+  assert.equal(M.parse("{{1:abc").map(x => x.text).join(""), "{{1:abc");                          // ничего не теряется
+});
+
+test("markup.strip и validate", () => {
+  assert.equal(M.strip("važiuo{{1:kime}}\nx{{2:y}}"), "važiuokime\nxy");
+  assert.equal(M.strip("{{1:abc"), "{{1:abc");
+  assert.equal(M.validate("važiuo{{1:k}}"), null);
+  assert.equal(M.validate("без"), null);
+  assert.equal(M.validate("{ скобка } и {одна}"), null);
+  assert.match(M.validate("{{1:abc"), /несбалансированная/);
+  assert.match(M.validate("abc}}"), /несбалансированная/);
+  assert.match(M.validate("{{1:a{{2:b}}c}}"), /несбалансированная/);
+  assert.match(M.validate("{{4:x}}"), /от 1 до 3/);
+  assert.match(M.validate("{{0:x}}"), /от 1 до 3/);
+});
+
+test("markup.nodes: спаны hl1..hl3 через DOM, текст не интерпретируется как HTML", () => {
+  const made = [];
+  const doc = {
+    createTextNode: t => { const n = { type: "text", textContent: t }; made.push(n); return n; },
+    createElement: tag => { const n = { type: tag, className: "", textContent: "" }; made.push(n); return n; }
+  };
+  const out = M.nodes("a<b>{{2:<i>x</i>}}", doc);
+  assert.deepEqual(out.map(n => [n.type, n.className || "", n.textContent]), [["text", "", "a<b>"], ["span", "hl2", "<i>x</i>"]]);
+});
+
+test("norm: разметка вырезается, переносы строк = пробел, дубли с разметкой и без", () => {
+  assert.equal(norm("važiuo{{1:k}}"), "važiuok");
+  assert.equal(norm("važiuoti\nvažiuo{{1:k}}\nvažiuo{{1:kime}}"), "važiuoti važiuok važiuokime");
+  assert.equal(norm("važiuoti\nvažiuok"), norm("važiuoti važiuok"));
+  assert.equal(norm("abc.\n"), "abc");
+  assert.equal(norm("{{1:abc"), "{{1:abc");   // неразобранное остаётся как есть
+  assert.equal(dupeKey("lt", "važiuo{{1:k}}", "езжай"), dupeKey("lt", "važiuok", "езжай"));
+  assert.equal(dupeKey("lt", "a\nb", "x\ny"), dupeKey("lt", "a b", "x y"));
+});
+
+// ---------------------------------------------------------------- импорт: переносы, one_way, разметка
+
+const VERB_CSV = [
+  "lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note,tags,one_way",
+  'lt,,,važiuoti,"važiuoti\\nvažiuo{{1:k}}\\nvažiuo{{1:kime}}\\nvažiuo{{1:kite}}","ехать\\nезжай\\nедемте\\nезжайте",,,,"повелит.\\nнаклонение",глаголы,yes'
+].join("\n");
+
+test("импорт: \\n (обратная косая + n) в text, translation и note → перенос строки; one_way=yes", () => {
+  const r = I.planImport(I.parseInput(VERB_CSV), {});
+  assert.equal(r.errors.length, 0);
+  const it = r.toInsert[0];
+  assert.equal(it.text, "važiuoti\nvažiuo{{1:k}}\nvažiuo{{1:kime}}\nvažiuo{{1:kite}}");
+  assert.equal(it.translation, "ехать\nезжай\nедемте\nезжайте");
+  assert.equal(it.note, "повелит.\nнаклонение");
+  assert.equal(it.kind, "phrase");           // в тексте есть перенос → phrase
+  assert.equal(it.one_way, true);
+});
+
+test("импорт: настоящий перенос внутри кавычек CSV и CRLF тоже работают", () => {
+  const csv = 'lang,text,translation\r\nlt,"a\r\nb","x\r\ny"\r\n';
+  const it = I.planImport(I.parseInput(csv), {}).toInsert[0];
+  assert.equal(it.text, "a\nb");
+  assert.equal(it.translation, "x\ny");
+  assert.equal(it.kind, "phrase");
+  assert.equal(it.one_way, false);
+});
+
+test("импорт: значения one_way (yes/true/1/да → true; пусто/no/0/нет → false; мусор → false с предупреждением)", () => {
+  const val = v => I.validateRow({ lang: "lt", text: "kava", translation: "кофе", one_way: v });
+  for (const v of ["yes", "YES", " true ", "1", "да", "Да", true]) assert.equal(val(v).item.one_way, true, String(v));
+  for (const v of ["", "no", "false", "0", "нет", false, undefined, null]) assert.equal(val(v).item.one_way, false, String(v));
+  const junk = val("maybe");
+  assert.equal(junk.item.one_way, false);
+  assert.ok(junk.warnings.some(w => /one_way/.test(w)));
+  assert.equal(I.COLUMNS.at(-1), "one_way");
+});
+
+test("импорт: one_way допустим для любых kind, subtype по-прежнему только у expression", () => {
+  const ok = I.validateRow({ lang: "en", kind: "expression", subtype: "idiom", text: "a b", translation: "в", one_way: "yes" });
+  assert.equal(ok.item.one_way, true);
+  assert.equal(I.validateRow({ lang: "en", kind: "word", text: "cat", translation: "кошка", one_way: "1" }).item.one_way, true);
+  assert.equal(I.validateRow({ lang: "lt", kind: "phrase", text: "labas rytas", translation: "доброе утро", one_way: "1" }).item.one_way, true);
+});
+
+test("импорт: kind по умолчанию — phrase при любом пробельном символе (в т.ч. переносе)", () => {
+  assert.equal(I.validateRow({ lang: "lt", text: "a\nb", translation: "x" }).item.kind, "phrase");
+  assert.equal(I.validateRow({ lang: "lt", text: "a b", translation: "x" }).item.kind, "phrase");
+  assert.equal(I.validateRow({ lang: "lt", text: "važiuo{{1:k}}", translation: "x" }).item.kind, "word");
+});
+
+test("импорт: ошибки разметки в text — строка с ошибкой и номером", () => {
+  const csv = [
+    "lang,text,translation",
+    "lt,važiuo{{1:k}},езжай",        // 2 — норм
+    "lt,važiuo{{1:k,езжай",          // 3 — не закрыта
+    "lt,važiuo{{4:k}},езжай",        // 4 — N вне диапазона
+    "lt,važiuo{{0:k}},езжай",        // 5
+    "lt,{{1:a{{2:b}}c}},езжай",      // 6 — вложенность
+    "lt,abc}},езжай"                 // 7
+  ].join("\n");
+  const r = I.planImport(I.parseInput(csv), {});
+  assert.equal(r.toInsert.length, 1);
+  assert.deepEqual(r.errors.map(e => e.line), [3, 4, 5, 6, 7]);
+  assert.ok(r.errors.every(e => /^text: /.test(e.message)));
+  assert.match(r.errors[1].message, /от 1 до 3/);
+  assert.match(r.errors[0].message, /несбалансированная/);
+  assert.match(I.summarize(r), /ошибок: 5/);
+});
+
+test("импорт: разметка в translation удаляется с предупреждением, в text остаётся", () => {
+  const r = I.planImport(I.parseInput("lang,text,translation\nlt,važiuo{{1:k}},езжай{{2:те}}"), {});
+  assert.equal(r.errors.length, 0);
+  assert.equal(r.toInsert[0].text, "važiuo{{1:k}}");
+  assert.equal(r.toInsert[0].translation, "езжайте");
+  assert.equal(r.warnings.length, 1);
+  assert.equal(r.warnings[0].line, 2);
+  assert.match(r.warnings[0].message, /translation/);
+  const only = I.validateRow({ lang: "lt", text: "x", translation: "{{1:}}" });
+  assert.match(only.error, /translation/);   // после вырезания пусто — ошибка
+});
+
+test("импорт: дубль находится независимо от разметки и переносов", () => {
+  const ex = { keys: [dupeKey("lt", "važiuok", "езжай")], texts: ["lt\u0001važiuok"] };
+  const r = I.planImport(I.parseInput("lang,text,translation\nlt,važiuo{{1:k}},езжай\nlt,važiuo{{1:k}},ехать"), ex);
+  assert.equal(r.skipped.length, 1);
+  assert.equal(r.skipped[0].line, 2);
+  assert.equal(r.toInsert.length, 1);
+  assert.equal(r.newMeanings.length, 1);       // тот же текст, другой перевод
+  // дубль внутри самого файла: с разметкой и без
+  const r2 = I.planImport(I.parseInput("lang,text,translation\nlt,a\\nb,x\nlt,a b,x"), {});
+  assert.equal(r2.toInsert.length, 1);
+  assert.equal(r2.skipped.length, 1);
+});
+
+test("импорт: JSON с one_way и \\n", () => {
+  const r = I.planImport(I.parseInput(JSON.stringify([{ lang: "lt", text: "a\\nb", translation: "x\\ny", one_way: true }])), {});
+  assert.equal(r.toInsert[0].text, "a\nb");
+  assert.equal(r.toInsert[0].one_way, true);
 });

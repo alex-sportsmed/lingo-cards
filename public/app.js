@@ -1,7 +1,7 @@
 /* Экран практики (телефон). Все тексты вставляются через textContent — разметки из данных не бывает. */
 (function () {
   "use strict";
-  const S = window.S, A = LingoCore.answers, SM = LingoCore.sm2, api = window.api;
+  const S = window.S, A = LingoCore.answers, SM = LingoCore.sm2, M = LingoCore.markup, api = window.api;
   const app = document.getElementById("app");
 
   function el(tag, attrs, ...kids) {
@@ -44,7 +44,8 @@
     mount(el("div", { class: "center" }, S.session.loading));
     try {
       await api.flush();
-      if (!st.pool.length) st.pool = await api.pool();
+      // многострочные и размеченные единицы в варианты «выбора из 4» не годятся
+      if (!st.pool.length) st.pool = (await api.pool()).filter(p => !isRich(p));
       st.queue = await api.queue(st.lang);
       next();
     } catch (e) { mount(el("div", { class: "msg bad" }, e.message)); }
@@ -71,12 +72,20 @@
     renderCard();
   }
 
+  /* «Богатый» текст: перенос строки или подсветка {{N:…}}. */
+  const isRich = c => /\n/.test(c.text) || /\n/.test(c.translation) || M.strip(c.text) !== c.text;
+  /* Парадигма: единица «в одну сторону» или многострочная/размеченная — только флип, лицевая сторона с подсветкой. */
+  const isMulti = c => c.one_way === true || isRich(c);
+
+  /* Подсветка только в text; в translation разметка вырезается. Узлы строятся через DOM (без innerHTML). */
   function sides(c) {
     const rec = c.direction === "recognize";
-    return { prompt: rec ? c.text : c.translation, answer: rec ? c.translation : c.text };
+    const txt = () => M.nodes(c.text), tr = () => M.strip(c.translation);
+    return { prompt: rec ? txt() : tr(), answer: rec ? tr() : txt(), answerPlain: rec ? M.strip(c.translation) : M.strip(c.text) };
   }
 
   function exerciseFor(c) {
+    if (isMulti(c)) return { ex: "flip", choice: null };
     let choice = null;
     if (c.lang === "en") choice = A.buildChoice(c, c.direction, st.pool);
     const ex = A.pickExercise(c, c.direction, { turn: st.turn++, canChoice: !!choice });
@@ -84,11 +93,11 @@
   }
 
   function details(c, full) {
-    return [
-      c.mnemonic && (full || c.is_new) && el("div", { class: "mn" }, `${S.session.mnemonic}: ${c.mnemonic}`),
-      full && (c.examples || []).map(x => el("div", { class: "ex" }, x.replace(/\[\[([^\]]+?)\]\]/g, "$1"))),
-      full && c.note && el("div", { class: "note" }, c.note)
-    ].flat().filter(Boolean);       // без null/false: native append превращает их в текст
+    const mn = c.mnemonic && (full || c.is_new) && el("div", { class: "mn" }, `${S.session.mnemonic}: ${c.mnemonic}`);
+    const ex = full && (c.examples || []).map(x => el("div", { class: "ex" }, x.replace(/\[\[([^\]]+?)\]\]/g, "$1")));
+    const note = full && c.note && el("div", { class: "note" }, c.note);
+    // у парадигмы на обороте: перевод, затем заметка, затем мнемоника
+    return (isMulti(c) ? [note, mn, ex] : [mn, ex, note]).flat().filter(Boolean);   // без null/false: native append превращает их в текст
   }
 
   function tagline(c) {
@@ -96,7 +105,8 @@
   }
 
   function renderCard() {
-    const c = st.cur, { ex, choice } = exerciseFor(c), { prompt, answer } = sides(c);
+    const c = st.cur, { ex, choice } = exerciseFor(c), { prompt, answer, answerPlain } = sides(c);
+    const multi = isMulti(c) ? " multi" : "";
     const box = el("div", { class: "card" });
     const actions = el("div", { class: "row" });
     const show = () => mount(header(), box, actions, footer());
@@ -108,7 +118,7 @@
         : [["again", 1, S.session.next]]).map(([cls, r, t]) => el("button", { class: "btn " + cls, onclick: () => finish(ex, r, answerText) }, t)));
     };
     const verdict = (ok, text, input) => {
-      box.append(el("div", { class: "msg " + (ok ? "ok" : "bad") }, ok ? S.session.correct : S.session.wrong + answer),
+      box.append(el("div", { class: "msg " + (ok ? "ok" : "bad") }, ok ? S.session.correct : S.session.wrong + answerPlain),
         ...details(c, true));
       actions.className = "row";
       actions.replaceChildren(...(ok
@@ -122,11 +132,11 @@
       // Флип: касание карточки показывает ответ, отдельной кнопки нет.
       const hint = el("div", { class: "note hint" }, S.session.flipHint);
       box.classList.add("tap");
-      box.append(tagline(c), el("div", { class: "prompt" }, prompt), ...details(c, false), hint);
+      box.append(tagline(c), el("div", { class: "prompt" + multi }, prompt), ...details(c, false), hint);
       box.addEventListener("click", () => {
         if (!box.classList.contains("tap")) return;
         box.classList.remove("tap"); hint.remove();
-        box.append(el("hr", { style: "width:100%;border:0;border-top:1px solid var(--line)" }), el("div", { class: "answer" }, answer), ...details(c, true));
+        box.append(el("hr", { style: "width:100%;border:0;border-top:1px solid var(--line)" }), el("div", { class: "answer" + multi }, answer), ...details(c, true));
         rateRow(true, null);
       });
     } else if (ex === "typed") {

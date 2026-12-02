@@ -1,12 +1,15 @@
 /* Пакетный импорт CSV/JSON (требования 4 и 5). Формат — см. спецификацию, раздел 8.
+   Требует core/normalize.js и core/markup.js (в браузере — раньше этого файла).
    Чистые функции: разбор → проверка строк → план (что добавить, что пропустить, что с ошибкой).
    Запись в базу делает приложение по плану. */
 (function (root) {
   "use strict";
   const L = (root.LingoCore = root.LingoCore || {});
+  if (!L.markup && typeof require !== "undefined") require("./markup.js");
+  if (!L.normalize && typeof require !== "undefined") require("./normalize.js");
 
   const COLUMNS = ["lang", "kind", "subtype", "lemma", "text", "translation",
-                   "examples", "accepted_answers", "mnemonic", "note", "tags"];
+                   "examples", "accepted_answers", "mnemonic", "note", "tags", "one_way"];
   const LIST_FIELDS = ["examples", "accepted_answers", "tags"];
   const KINDS = ["word", "phrase", "expression"];
   const SUBTYPES = ["phrasal_verb", "collocation", "idiom", "pattern"];
@@ -89,16 +92,40 @@
   }
 
   const str = v => (v == null ? "" : String(v).trim());
+  /* В ячейках text/translation/note последовательность \n (обратная косая + n) — настоящий перенос строки. */
+  const multi = v => str(String(v == null ? "" : v).replace(/\r\n?/g, "\n").replace(/\\n/g, "\n"));
+
+  const YES = ["yes", "true", "1", "да"], NO = ["no", "false", "0", "нет", "n"];
+  /* one_way: yes/true/1/да → true; пусто/no/false/0/нет → false; прочее → false с предупреждением. */
+  function parseFlag(v) {
+    if (v === true) return { value: true };
+    if (v === false || v == null) return { value: false };
+    const t = String(v).trim().toLowerCase();
+    if (!t || NO.includes(t)) return { value: false };
+    if (YES.includes(t)) return { value: true };
+    return { value: false, warning: `one_way: непонятное значение «${String(v).trim()}», считается «нет»` };
+  }
 
   /* Проверка одной строки. Возвращает { item, warnings } или { error }. */
   function validateRow(row, opts) {
     const o = opts || {};
     const lang = str(row.lang).toLowerCase();
-    const text = str(row.text), translation = str(row.translation);
+    const text = multi(row.text);
+    let translation = multi(row.translation);
     if (!LANGS.includes(lang)) return { error: `lang должен быть en или lt (получено: «${str(row.lang)}»)` };
     if (!text) return { error: "пустой text" };
     if (!translation) return { error: "пустой translation" };
     if (text.length > 300 || translation.length > 300) return { error: "text или translation длиннее 300 символов" };
+    const markupError = L.markup.validate(text);
+    if (markupError) return { error: "text: " + markupError };
+    const warnings = [];
+    if (L.markup.strip(translation) !== translation) {
+      translation = L.markup.strip(translation);
+      warnings.push("в translation разметка подсветки не поддерживается — удалена");
+      if (!translation) return { error: "пустой translation (после удаления разметки)" };
+    }
+    const flag = parseFlag(row.one_way);
+    if (flag.warning) warnings.push(flag.warning);
 
     let kind = str(row.kind).toLowerCase();
     if (!kind) kind = /\s/.test(text) ? "phrase" : "word";
@@ -120,11 +147,12 @@
       examples: toList(row.examples),
       accepted_answers: toList(row.accepted_answers),
       mnemonic: str(row.mnemonic) || null,
-      note: str(row.note) || null,
+      note: multi(row.note) || null,
       tags: toList(row.tags),
+      one_way: flag.value,
       status: o.asDrafts ? "draft" : "active"
     };
-    return { item, warnings: L.answers ? L.answers.expressionWarnings(item) : [] };
+    return { item, warnings: warnings.concat(L.answers ? L.answers.expressionWarnings(item) : []) };
   }
 
   /* План импорта.

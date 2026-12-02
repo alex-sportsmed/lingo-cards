@@ -83,13 +83,19 @@
         el("thead", {}, el("tr", {}, ["", "Текст", "Перевод", "Яз.", "Вид", "Статус", "Мн.", "Карточки"].map(h => el("th", {}, h)))),
         el("tbody", {}, rows.slice(0, 500).map(it => el("tr", { class: "click", onclick: e => { if (e.target.type !== "checkbox") editDialog(it); } },
           el("td", {}, el("input", { type: "checkbox", style: "width:auto", checked: state.selected.has(it.id), onchange: e => { e.target.checked ? state.selected.add(it.id) : state.selected.delete(it.id); render(); } })),
-          el("td", {}, it.text), el("td", {}, it.translation), el("td", {}, it.lang),
+          el("td", {}, listText(it.text)), el("td", {}, listText(it.translation)), el("td", {}, it.lang),
           el("td", {}, it.kind + (it.subtype ? " / " + it.subtype : "")),
           el("td", {}, el("span", { class: "pill " + it.status }, it.status)),
           el("td", {}, it.mnemonic ? "✓" : ""),
           el("td", {}, (it.cards || []).map(c => `${c.direction === "recognize" ? "→" : "←"}${c.state === "new" ? "нов" : c.interval_days + "д"}`).join(" ") + (isHard(it) ? " ⚠" : "")))))),
       rows.length > 500 && el("div", { class: "note" }, "Показаны первые 500: уточните фильтр."),
       drafts.length ? el("div", { class: "note" }, `Черновиков в выборке: ${drafts.length}.`) : null);
+  }
+
+  /* Многострочный текст в списке: «строка1 / строка2 …», без разметки, с обрезкой. */
+  function listText(s, max = 80) {
+    const t = C.markup.strip(s).split(/\s*\n\s*/).filter(Boolean).join(" / ");
+    return t.length > max ? t.slice(0, max - 1) + "…" : t;
   }
 
   async function bulk(ids, patch) {
@@ -108,6 +114,7 @@
     const f = {};
     const field = (key, label, node) => { f[key] = node; return el("div", {}, el("label", {}, label), node); };
     const out = el("div", {});
+    const preview = el("div", { class: "preview prompt multi" });   // живой предпросмотр лицевой стороны
     const dlg = el("dialog", {},
       el("h1", {}, isNew ? "Новая единица" : "Правка"),
       el("div", { class: "grid2" },
@@ -115,10 +122,12 @@
         field("kind", "Вид", sel([["word", "слово"], ["phrase", "фраза"], ["expression", "выражение (только en)"]], v.kind, () => {})),
         field("subtype", "Подвид выражения", sel([["", "—"], ["phrasal_verb", "фразовый глагол"], ["collocation", "коллокация"], ["idiom", "идиома"], ["pattern", "конструкция"]], v.subtype || "", () => {})),
         field("status", "Статус", sel([["active", "активна"], ["draft", "черновик"], ["archived", "архив"]], v.status, () => {})),
-        field("text", "Текст", el("input", { value: v.text })),
-        field("translation", "Перевод", el("input", { value: v.translation })),
+        el("div", {}, field("text", "Текст (подсветка: {{1:k}} — цвет 1, {{2:…}}, {{3:…}}; только здесь)", el("textarea", { rows: 4, value: v.text })), preview),
+        field("translation", "Перевод (разметка не отображается)", el("textarea", { rows: 4, value: v.translation })),
         field("lemma", "Лемма (необязательно)", el("input", { value: v.lemma || "" })),
         field("tags", "Теги через запятую", el("input", { value: (v.tags || []).join(", ") }))),
+      el("label", { style: "display:flex;gap:8px;align-items:center;font-size:15px;color:var(--fg)" },
+        f.one_way = el("input", { type: "checkbox", style: "width:auto", checked: !!v.one_way }), "Только в одну сторону (одна карточка)"),
       field("examples", "Примеры (по одному в строке; пропуск отметьте [[так]])", el("textarea", { rows: 3, value: (v.examples || []).join("\n") })),
       field("accepted_answers", "Допустимые ответы при вводе (по одному в строке)", el("textarea", { rows: 2, value: (v.accepted_answers || []).join("\n") })),
       field("mnemonic", "Мнемоника", el("textarea", { rows: 2, value: v.mnemonic || "" })),
@@ -127,6 +136,11 @@
       el("div", { class: "bar", style: "margin-top:12px" },
         el("button", { class: "btn sec", onclick: () => dlg.close() }, "Отмена"),
         el("button", { class: "btn", onclick: save }, "Сохранить")));
+    const redraw = () => {
+      const bad = C.markup.validate(f.text.value);
+      preview.replaceChildren(...C.markup.nodes(f.text.value), ...(bad ? [el("div", { class: "note" }, "⚠ " + bad)] : []));
+    };
+    f.text.addEventListener("input", redraw); redraw();
     document.body.append(dlg);
     dlg.addEventListener("close", () => dlg.remove());
     dlg.showModal();
@@ -134,12 +148,14 @@
     async function save() {
       const row = {
         lang: f.lang.value, kind: f.kind.value, subtype: f.subtype.value || null,
-        text: f.text.value.trim(), translation: f.translation.value.trim(),
+        text: f.text.value.trim(), translation: C.markup.strip(f.translation.value.trim()),
         lemma: f.lemma.value.trim() || null, status: f.status.value,
         examples: lines(f.examples.value), accepted_answers: lines(f.accepted_answers.value),
         mnemonic: f.mnemonic.value.trim() || null, note: f.note.value.trim() || null,
         tags: f.tags.value.split(",").map(s => s.trim()).filter(Boolean)
       };
+      // one_way в базу только когда true (приложение работает и до миграции 002); снять флажок можно у уже one_way-единицы
+      if (f.one_way.checked || (it && it.one_way)) row.one_way = f.one_way.checked;
       const check = C.importer.validateRow(Object.assign({}, row, { examples: row.examples, accepted_answers: row.accepted_answers, tags: row.tags }));
       if (check.error) { out.replaceChildren(msg("bad", check.error)); return; }
       const warn = C.answers.expressionWarnings(row);
@@ -154,14 +170,15 @@
   }
 
   /* ------------------------------------------------------------ импорт */
-  const TEMPLATE = `lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note,tags
-en,word,,,constellation,созвездие,The Plough is a well-known [[constellation]].,,конь с телегой,,чтение
-en,expression,phrasal_verb,give up,give up,бросить (привычку),He decided to [[give up]] smoking.,give up|gave up|given up|giving up,,,
-lt,word,,,kava,кофе,,,,,занятие 1
+  const TEMPLATE = `lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note,tags,one_way
+en,word,,,constellation,созвездие,The Plough is a well-known [[constellation]].,,конь с телегой,,чтение,
+en,expression,phrasal_verb,give up,give up,бросить (привычку),He decided to [[give up]] smoking.,give up|gave up|given up|giving up,,,,
+lt,word,,,kava,кофе,,,,,занятие 1,
+lt,phrase,,važiuoti,"važiuoti\\nvažiuo{{1:k}}\\nvažiuo{{1:kime}}\\nvažiuo{{1:kite}}","ехать\\nезжай\\nедемте\\nезжайте",,,,повелительное,глаголы,yes
 `;
   const CHAT_PROMPT = `Преврати материал ниже в CSV для импорта. Столбцы строго в таком порядке и с такой шапкой:
-lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note,tags
-Правила: lang — en или lt; kind — word, phrase или expression (expression только для en; тогда subtype: phrasal_verb, collocation, idiom или pattern); translation — по-русски; списки внутри ячейки разделяй символом |; в examples выделяй пропускаемую часть двойными квадратными скобками [[вот так]]; mnemonic — короткая ассоциация по звучанию (необязательно); значения с запятыми бери в двойные кавычки. Верни только CSV в одном блоке кода, без пояснений.
+lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note,tags,one_way
+Правила: lang — en или lt; kind — word, phrase или expression (expression только для en; тогда subtype: phrasal_verb, collocation, idiom или pattern); translation — по-русски; списки внутри ячейки разделяй символом |; в examples выделяй пропускаемую часть двойными квадратными скобками [[вот так]]; mnemonic — короткая ассоциация по звучанию (необязательно); значения с запятыми бери в двойные кавычки. Для парадигмы (литовский глагол: все формы одной карточкой) пиши в text и translation формы через последовательность \\n (обратная косая и n), в text выделяй меняющиеся окончания разметкой {{1:окончание}} (номер цвета 1–3, только в text), а в one_way ставь yes; для обычных единиц one_way оставляй пустым. Верни только CSV в одном блоке кода, без пояснений.
 
 Материал:
 `;
@@ -225,7 +242,8 @@ lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note
   const stamp = () => new Date().toISOString().slice(0, 10);
   function itemsCsv(items) {
     const cols = C.importer.COLUMNS;
-    return [cols.join(","), ...items.map(i => cols.map(c => csvCell(i[c])).join(","))].join("\n") + "\n";
+    const cell = (i, c) => csvCell(c === "one_way" ? (i.one_way ? "yes" : "") : i[c]);
+    return [cols.join(","), ...items.map(i => cols.map(c => cell(i, c)).join(","))].join("\n") + "\n";
   }
   // Набор — текущая выборка во вкладке «Единицы» в формате импорта; резервной копией не считается.
   function exportSet(items) {
