@@ -16,7 +16,6 @@ body:not(.admin) main>.bar.foot{margin-top:auto;padding-top:16px}
 .card.tap{cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 .card .hint{margin-top:auto;text-align:center;font-size:14px}
 .row:empty{display:none}
-.tag{font-size:12px;color:var(--mut);text-transform:uppercase;letter-spacing:.05em}
 .prompt{font-size:28px;font-weight:600;word-break:break-word;white-space:pre-line}
 .answer{font-size:22px;white-space:pre-line}
 /* многострочная карточка (парадигма): 4 строки помещаются на iPhone, строки не переносятся без нужды */

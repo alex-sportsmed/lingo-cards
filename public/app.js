@@ -100,10 +100,6 @@
     return (isMulti(c) ? [note, mn, ex] : [mn, ex, note]).flat().filter(Boolean);   // без null/false: native append превращает их в текст
   }
 
-  function tagline(c) {
-    return el("div", { class: "tag" }, `${c.lang.toUpperCase()} · ${c.direction === "recognize" ? S.session.dirRec : S.session.dirProd}${c.kind === "expression" ? " · " + c.subtype : ""}`);
-  }
-
   function renderCard() {
     const c = st.cur, { ex, choice } = exerciseFor(c), { prompt, answer, answerPlain } = sides(c);
     const multi = isMulti(c) ? " multi" : "";
@@ -133,7 +129,7 @@
       const hint = el("div", { class: "note hint" }, S.session.flipHint);
       box.classList.add("tap");
       const prompt_el = el("div", { class: "prompt" + multi }, prompt);
-      box.append(tagline(c), prompt_el, ...details(c, false), hint);
+      box.append(prompt_el, ...details(c, false), hint);
       box.addEventListener("click", () => {
         if (!box.classList.contains("tap")) return;
         box.classList.remove("tap"); hint.remove();
@@ -153,12 +149,12 @@
       const targets = c.direction === "produce" ? [c.text, ...(c.accepted_answers || [])] : [c.translation];
       const check = () => verdict(A.checkAnswer(input.value, targets), input.value, input);
       input.addEventListener("keydown", e => { if (e.key === "Enter") check(); });
-      box.append(tagline(c), el("div", { class: "prompt" }, prompt), input, ...details(c, false));
+      box.append(el("div", { class: "prompt" }, prompt), input, ...details(c, false));
       actions.replaceChildren(el("button", { class: "btn", onclick: check }, S.session.check),
         el("button", { class: "btn sec", onclick: () => verdict(false, "", input) }, S.session.show));
       setTimeout(() => input.focus(), 50);
     } else if (ex === "choice") {
-      box.append(tagline(c), el("div", { class: "prompt" }, choice.prompt), ...details(c, false));
+      box.append(el("div", { class: "prompt" }, choice.prompt), ...details(c, false));
       const opts = choice.options.map((o, i) => el("button", { class: "opt", onclick: () => {
         opts.forEach((b, j) => { b.disabled = true; if (j === choice.correctIndex) b.classList.add("right"); });
         const ok = i === choice.correctIndex;
@@ -173,7 +169,7 @@
       const targets = A.clozeAnswers(c, p);
       const check = () => verdict(A.checkAnswer(input.value, targets), input.value, input);
       input.addEventListener("keydown", e => { if (e.key === "Enter") check(); });
-      box.append(tagline(c),
+      box.append(
         el("div", { class: "prompt", style: "font-size:22px" }, p.before, el("span", { class: "gap" }, " "), p.after),
         el("div", { class: "note" }, c.translation), input, ...details(c, false));
       actions.replaceChildren(el("button", { class: "btn", onclick: check }, S.session.check),
