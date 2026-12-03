@@ -118,40 +118,50 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   await tick(); await tick();
   ok(w4.document.querySelectorAll(".prompt span.hl1").length === 2 && !w4.document.querySelector("input"), "без поля one_way (до миграции): многострочный текст — флип с подсветкой");
 
-  // Произношение: мок speechSynthesis. recognize-en: кнопка 🔊 на лице; produce: после ответа; lt: нигде; автозвук и акцент.
-  const spoken = [];
-  const mkTTS = (queue, store) => {
-    const w = mk(`<main id="app"></main>`, ["core/markup.js", "core/normalize.js", "core/sm2.js", "core/answers.js"], { ...api, queue: async () => queue });
-    w.SpeechSynthesisUtterance = function (t) { this.text = t; };
-    w.speechSynthesis = { getVoices: () => [{ name: "Daniel", lang: "en-GB", localService: true }, { name: "Daniel (Premium)", lang: "en-GB", localService: true }, { name: "Samantha", lang: "en-US", localService: true }], speak: u => spoken.push([u.text, u.lang, u.voice && u.voice.name]), cancel() {} };
+  // Озвучка только из файлов: Audio с адресом бакета. Нет файла (404) → тишина, кнопка тускнеет; повторно адрес не пробуется.
+  const urls = [];
+  const mkAud = (queue, failUrls, store) => {
+    const w = mk(`<main id="app"></main>`, ["core/audio.js", "core/markup.js", "core/normalize.js", "core/sm2.js", "core/answers.js"], { ...api, queue: async () => queue });
+    w.LINGO_CONFIG = { supabaseUrl: "https://x.supabase.co", supabaseKey: "k" };
+    w.Audio = function (u) { this.u = u; this.l = {}; urls.push(u); this.addEventListener = (e, f) => { this.l[e] = f; }; this.pause = () => {};
+      this.play = () => failUrls ? (setTimeout(() => this.l.error && this.l.error(), 0), Promise.reject(Object.assign(new Error("x"), { name: "NotSupportedError" }))) : Promise.resolve(); };
+    w.speechSynthesis = { speak() { throw new Error("синтез iPhone не должен вызываться"); }, cancel() {}, getVoices: () => [] };
+    w.SpeechSynthesisUtterance = function () {};
     for (const [k, v] of Object.entries(store || {})) w.localStorage.setItem(k, v);
     w.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
     return w;
   };
-  const recT = { ...items[3], examples: [] };   // give up, recognize, en → флип/ввод/выбор
-  let wt5 = mkTTS([items[1]]);   // produce dog
+  const AUc = require(P + "core/audio.js");
+  const wa1 = mkAud([{ ...items[1], direction: "recognize", text: "dog", item_id: "i2" }], false);
   await tick(); await tick();
-  const dt5 = wt5.document;
-  ok(!dt5.querySelector(".spk"), "produce: до ответа кнопки 🔊 нет (английское скрыто)");
-  const flipOrType = () => dt5.querySelector(".card.tap") ? "flip" : "typed";
-  if (flipOrType() === "flip") dt5.querySelector(".card").click(); else { dt5.querySelector("input").value = "dog"; [...dt5.querySelectorAll("button")].find(b => b.textContent === "Проверить").click(); }
+  wa1.document.querySelector(".spk").click();
+  ok(urls.length === 1 && urls[0] === AUc.url("https://x.supabase.co", "i2", "dog"), "recognize-en: 🔊 сразу, играется файл из Storage (" + urls[0] + ")");
+  urls.length = 0;
+  const wa2 = mkAud([{ ...items[1], direction: "recognize", text: "dog", item_id: "i2" }], true);
+  await tick(); await tick();
+  wa2.document.querySelector(".spk").click(); await tick(); await tick();
+  ok(urls.length === 1 && wa2.document.querySelector(".spk.nofile"), "файла нет (404): тишина, кнопка помечена «нет файла», синтез не вызывался");
+  wa2.document.querySelector(".spk").click(); await tick();
+  ok(urls.length === 1, "после неудачи адрес не запрашивается заново в течение 2 минут");
+  urls.length = 0;
+  const wa3 = mkAud([{ ...items[1], item_id: "i2" }], false);   // produce dog
+  await tick(); await tick();
+  ok(!wa3.document.querySelector(".spk"), "produce: до ответа кнопки 🔊 нет");
+  const d3 = wa3.document;
+  if (d3.querySelector(".card.tap")) d3.querySelector(".card").click(); else { d3.querySelector("input").value = "dog"; [...d3.querySelectorAll("button")].find(b => b.textContent === "Проверить").click(); }
   await tick();
-  ok(!!dt5.querySelector(".spk"), "produce: после ответа появилась кнопка 🔊");
-  ok(spoken.length === 1 && spoken[0][0] === "dog" && spoken[0][1] === "en-GB" && spoken[0][2] === "Daniel (Premium)", "автозвук: произнесено dog, en-GB, выбран Premium-голос (" + JSON.stringify(spoken[0]) + ")");
-  dt5.querySelector(".spk").click();
-  ok(spoken.length === 2, "кнопка 🔊 произносит повторно");
-  const wt6 = mkTTS([items[2]]);   // lt
+  ok(!!d3.querySelector(".spk") && urls.length === 1 && urls[0].endsWith(AUc.path("i2", "dog")), "produce: после ответа кнопка 🔊 и автозвук файла");
+  urls.length = 0;
+  const wa4 = mkAud([{ ...items[1], item_id: "i2" }], false, { "lingo.auto": "0" });
   await tick(); await tick();
-  ok(!wt6.document.querySelector(".spk"), "литовский: кнопки 🔊 нет");
-  spoken.length = 0;
-  const wt7 = mkTTS([{ ...items[1], direction: "recognize", text: "dog" }], { "lingo.accent": "en-US", "lingo.auto": "0" });
+  const d4 = wa4.document;
+  if (d4.querySelector(".card.tap")) d4.querySelector(".card").click(); else { d4.querySelector("input").value = "dog"; [...d4.querySelectorAll("button")].find(b => b.textContent === "Проверить").click(); }
+  await tick();
+  ok(urls.length === 0, "автозвук выключен: после ответа не играет");
+  ok([...d4.querySelectorAll(".foot a")].map(a => a.textContent).includes("Автозвук: нет") && ![...d4.querySelectorAll(".foot a")].some(a => /Акцент/.test(a.textContent)), "в подвале «Автозвук», настройки акцента нет");
+  const wa5 = mkAud([items[2]], false);   // lt
   await tick(); await tick();
-  ok(!!wt7.document.querySelector(".spk"), "recognize-en: кнопка 🔊 есть сразу");
-  wt7.document.querySelector(".spk").click();
-  ok(spoken.length === 1 && spoken[0][1] === "en-US" && spoken[0][2] === "Samantha", "акцент en-US из настроек, голос Samantha");
-  const f = [...wt7.document.querySelectorAll(".foot a")].map(a => a.textContent);
-  ok(f.includes("Акцент: US") && f.includes("Автозвук: нет"), "в подвале видны настройки звука (" + f.join("|") + ")");
-
+  ok(!wa5.document.querySelector(".spk"), "литовский: кнопки 🔊 нет");
   // «Сброс дня»: пустая очередь → кнопка → запрос очереди со сдвигом на сутки
   const calls = [];
   let empty = true;

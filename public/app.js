@@ -36,52 +36,30 @@
   }
 
 
-  /* ---------------------------------------------------------------- произношение (встроенный синтез iPhone, только English) */
+  /* ---------------------------------------------------------------- произношение (только English, только озвученные файлы) */
   const ls = { get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
-  const hasTTS = () => typeof window.speechSynthesis !== "undefined" && typeof window.SpeechSynthesisUtterance !== "undefined";
   const hasAudio = () => typeof window.Audio !== "undefined" && !!(window.LINGO_CONFIG && window.LINGO_CONFIG.supabaseUrl) && !!(window.LingoCore && LingoCore.audio);
-  const canSpeak = c => c.lang === "en" && (hasTTS() || hasAudio());
-  function pickVoice(accent) {
-    const norm = l => (l || "").replace("_", "-").toLowerCase();
-    const vs = (speechSynthesis.getVoices() || []).filter(v => norm(v.lang) === accent.toLowerCase());
-    const rank = v => (/premium/i.test(v.name) ? 0 : /enhanced|improved/i.test(v.name) ? 1 : 2) * 2 + (v.localService ? 0 : 1);
-    return vs.sort((a, b) => rank(a) - rank(b))[0] || null;
-  }
-  /* Сначала озвученный файл (Azure → Supabase Storage, scripts/tts_sync.mjs); нет файла — синтез iPhone. */
+  const canSpeak = c => c.lang === "en" && hasAudio();
+  /* Файл Azure → Supabase Storage (scripts/tts_sync.mjs). Встроенный синтез iPhone не используется: нет файла — тишина, кнопка тускнеет. */
   const missing = new Map();   // адрес → когда не нашли; через 2 минуты пробуем снова (файл мог появиться после запуска скрипта)
   const isMissing = u => { const t = missing.get(u); if (t && Date.now() - t < 120000) return true; missing.delete(u); return false; };
   let playing = null;
-  function speak(text, c) {
+  function speak(text, c, btn) {
     const t = (text || "").replace(/\s+/g, " ").trim();
-    if (!t) return;
+    if (!t || !c || !c.item_id || !hasAudio()) return;
     if (playing) { try { playing.pause(); } catch {} playing = null; }
-    if (hasTTS()) speechSynthesis.cancel();
-    if (c && c.item_id && hasAudio()) {
-      const url = LingoCore.audio.url(window.LINGO_CONFIG.supabaseUrl, c.item_id, t);
-      if (!isMissing(url)) {
-        let done = false;
-        const fallback = () => { if (done) return; done = true; missing.set(url, Date.now()); synth(t); };
-        const a = new Audio(url);
-        playing = a;
-        a.addEventListener("error", fallback, { once: true });
-        const pr = a.play();
-        if (pr && pr.catch) pr.catch(e => { if (!e || e.name !== "NotAllowedError") fallback(); });
-        return;
-      }
-    }
-    synth(t);
+    const url = LingoCore.audio.url(window.LINGO_CONFIG.supabaseUrl, c.item_id, t);
+    if (btn) btn.classList.remove("nofile");
+    if (isMissing(url)) { if (btn) btn.classList.add("nofile"); return; }
+    let done = false;
+    const fail = () => { if (done) return; done = true; missing.set(url, Date.now()); if (btn) btn.classList.add("nofile"); };
+    const a = new Audio(url);
+    playing = a;
+    a.addEventListener("error", fail, { once: true });
+    const pr = a.play();
+    if (pr && pr.catch) pr.catch(e => { if (!e || e.name !== "NotAllowedError") fail(); });
   }
-  function synth(t) {
-    if (!hasTTS()) return;
-    const accent = ls.get("lingo.accent", "en-GB");
-    const u = new SpeechSynthesisUtterance(t);
-    u.lang = accent; u.rate = 0.9;
-    const v = pickVoice(accent); if (v) u.voice = v;
-    speechSynthesis.cancel();
-    speechSynthesis.speak(u);
-  }
-  const spkBtn = (text, c) => el("button", { class: "spk", type: "button", "aria-label": S.sound.play, onclick: e => { e.stopPropagation(); speak(text, c); } }, "🔊");
-  const accText = () => `${S.sound.accent}: ${ls.get("lingo.accent", "en-GB") === "en-GB" ? "GB" : "US"}`;
+  const spkBtn = (text, c) => el("button", { class: "spk", type: "button", "aria-label": S.sound.play, onclick: e => { e.stopPropagation(); speak(text, c, e.currentTarget); } }, "🔊");
   const autoText = () => `${S.sound.auto}: ${ls.get("lingo.auto", "1") === "1" ? S.sound.on : S.sound.off}`;
 
   /* ---------------------------------------------------------------- сессия практики */
@@ -109,11 +87,10 @@
       pend ? el("span", { class: "counter" }, S.session.pending + pend) : null);
   }
   function footer() {
-    const acc = el("a", { href: "#", onclick: e => { e.preventDefault(); ls.set("lingo.accent", ls.get("lingo.accent", "en-GB") === "en-GB" ? "en-US" : "en-GB"); acc.textContent = accText(); } }, accText());
     const auto = el("a", { href: "#", onclick: e => { e.preventDefault(); ls.set("lingo.auto", ls.get("lingo.auto", "1") === "1" ? "0" : "1"); auto.textContent = autoText(); } }, autoText());
     return el("div", { class: "bar foot" },
       el("a", { href: "/admin.html" }, S.nav.admin),
-      hasTTS() && acc, (hasTTS() || hasAudio()) && auto,
+      hasAudio() && auto,
       el("a", { href: "#", onclick: e => { e.preventDefault(); st.shift += 1; load(); } }, S.session.resetDay),
       el("a", { href: "#", onclick: async e => { e.preventDefault(); await api.signOut(); boot(); } }, S.nav.logout));
   }
