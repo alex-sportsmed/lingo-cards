@@ -126,13 +126,12 @@
 
     if (ex === "flip") {
       // Флип: касание карточки показывает ответ, отдельной кнопки нет.
-      const hint = el("div", { class: "note hint" }, S.session.flipHint);
       box.classList.add("tap");
       const prompt_el = el("div", { class: "prompt" + multi }, prompt);
-      box.append(prompt_el, ...details(c, false), hint);
+      box.append(prompt_el, ...details(c, false));
       box.addEventListener("click", () => {
         if (!box.classList.contains("tap")) return;
-        box.classList.remove("tap"); hint.remove();
+        box.classList.remove("tap");
         const ltLines = c.text.split("\n"), ruLines = M.strip(c.translation).split("\n");
         if (multi && c.direction === "recognize" && ltLines.length === ruLines.length) {
           // парадигма: под каждой литовской формой — её перевод (мельче, другим цветом)
