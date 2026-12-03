@@ -300,7 +300,52 @@ lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note
       grid.querySelectorAll("input[data-key]").forEach(i => { patch[i.dataset.key] = Number(i.value); });
       try { state.settings = await api.saveSettings(patch); out.replaceChildren(msg("ok", "Сохранено.")); }
       catch (e) { out.replaceChildren(msg("bad", e.message)); }
-    } }, "Сохранить")));
+    } }, "Сохранить")), ttsBlock());
+  }
+
+  /* ------------------------------------------------------------ озвучка английского (Azure через Worker /api/tts → Storage) */
+  function ttsBlock() {
+    const A = LingoCore.audio, base = window.LINGO_CONFIG.supabaseUrl;
+    const out = el("div", {}), prog = el("div", { class: "note" });
+    const wanted = () => {
+      const m = new Map();
+      for (const it of state.items) {
+        if (it.lang !== "en" || it.status === "archived") continue;
+        for (const t of [it.text, ...(it.examples || [])]) { const text = A.plain(t); if (text) m.set(A.path(it.id, t), { id: it.id, text }); }
+      }
+      return m;
+    };
+    const exists = async p => { try { return (await fetch(`${base}/storage/v1/object/public/audio/${p}`, { method: "HEAD" })).ok; } catch { return false; } };
+    const pool = async (list, n, fn) => { let i = 0; await Promise.all(Array.from({ length: n }, async () => { while (i < list.length) await fn(list[i++]); })); };
+    const btn = el("button", { class: "btn", onclick: async () => {
+      btn.disabled = true; out.replaceChildren(); prog.textContent = "Проверяю, чего не хватает…";
+      try {
+        const todo = [];
+        await pool([...wanted()], 8, async ([p, v]) => { if (!(await exists(p))) todo.push(v); });
+        if (!todo.length) { prog.textContent = ""; out.replaceChildren(msg("ok", "Всё озвучено: недостающих файлов нет.")); return; }
+        let done = 0; const bad = []; let stop = null;
+        const chars = todo.reduce((a, v) => a + v.text.length, 0);
+        prog.textContent = `К озвучке: ${todo.length} (${chars} знаков)…`;
+        await pool(todo, 2, async v => {
+          if (stop) return;
+          try {
+            const r = await fetch("/api/tts", { method: "POST", headers: { authorization: "Bearer " + await api.token(), "content-type": "application/json" }, body: JSON.stringify({ item_id: v.id, text: v.text }) });
+            const j = await r.json().catch(() => ({}));
+            if (r.ok && j.ok) { done++; prog.textContent = `Озвучено ${done} из ${todo.length}…`; return; }
+            if (j.error === "not_configured") stop = "На сервере не задан ключ Azure (secret AZURE_SPEECH_KEY в Cloudflare).";
+            else if (r.status === 401 || r.status === 403) stop = "Нет доступа: войдите заново.";
+            else bad.push(`${v.text}: ${j.error || r.status}`);
+          } catch (e) { bad.push(`${v.text}: ${e.message}`); }
+        });
+        prog.textContent = "";
+        out.replaceChildren(...[stop && msg("bad", stop), msg(bad.length || stop ? "bad" : "ok", `Готово: ${done} из ${todo.length}.${bad.length ? " Ошибок: " + bad.length + "." : ""}`),
+          ...bad.slice(0, 5).map(b => el("div", { class: "note" }, b))].filter(Boolean));
+      } catch (e) { prog.textContent = ""; out.replaceChildren(msg("bad", e.message)); }
+      finally { btn.disabled = false; }
+    } }, "Озвучить недостающее");
+    return el("div", { style: "margin-top:28px;max-width:560px" }, el("h3", {}, "Озвучка английского"),
+      el("div", { class: "note" }, "Голос Azure (en-GB-SoniaNeural). Озвучиваются слова и примеры неархивных английских единиц, для которых ещё нет файла."),
+      el("div", { class: "row", style: "max-width:260px;margin-top:8px" }, btn), prog, out);
   }
 
   /* ------------------------------------------------------------ запуск */

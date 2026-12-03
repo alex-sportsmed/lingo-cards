@@ -12,7 +12,10 @@
   // Публикуемый (publishable) ключ Supabase — не секрет; те же значения, что в public/config.js
   "vars": {
     "SUPABASE_URL": "https://vbclftivgcnizrzrbkmi.supabase.co",
-    "SUPABASE_KEY": "sb_publishable_f56cL62Z_VyuZouUkrL93w_Qk0hTo2I"
+    "SUPABASE_KEY": "sb_publishable_f56cL62Z_VyuZouUkrL93w_Qk0hTo2I",
+    // Озвучка из админки (/api/tts): регион и голос — не секреты; сам ключ — secret AZURE_SPEECH_KEY в Cloudflare
+    "AZURE_SPEECH_REGION": "northeurope",
+    "AZURE_VOICE": "en-GB-SoniaNeural"
   },
   // Раз в сутки: не даёт бесплатному проекту Supabase уснуть
   "triggers": { "crons": ["17 5 * * *"] }

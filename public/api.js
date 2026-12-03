@@ -35,6 +35,7 @@
 
     // shiftDays > 0 — «Сброс дня»: очередь считается так, будто уже наступил следующий день (счётчики лимитов с нуля, повторы «на завтра» доступны).
     queue: async (lang, shiftDays = 0) => unwrap(await sb.rpc("study_queue", shiftDays ? { p_lang: lang || null, p_now: new Date(Date.now() + shiftDays * 864e5).toISOString() } : { p_lang: lang || null })),
+    token: async () => { const { data } = await sb.auth.getSession(); return data && data.session ? data.session.access_token : null; },
     stats: async () => (unwrap(await sb.rpc("today_stats")))[0],
     settings: async () => unwrap(await sb.from("settings").select("*").maybeSingle()),
     saveSettings: async patch => unwrap(await sb.from("settings").upsert(patch).select().single()),
