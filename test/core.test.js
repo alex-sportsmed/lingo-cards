@@ -52,7 +52,9 @@ test("SM-2: карточка на повторе (интервал 6, ease 2.5),
 test("SM-2: «хорошо» всегда растит интервал минимум на день", () => {
   assert.equal(sm2.next(rev(1), 3).interval_days, 3);          // 1 × 2.5 = 2.5 → 3
   assert.equal(sm2.next(rev(1, 1.3), 3).interval_days, 2);     // 1 × 1.3 = 1.3 → 1, но минимум prev + 1
-  assert.equal(sm2.next(rev(2, 1.3), 4).interval_days, 3);     // 2 × 1.3 × 1.3 = 3.38 → 3
+  assert.equal(sm2.next(rev(2, 1.3), 4).interval_days, 4);     // 2 × 1.3 × 1.3 = 3.38 → 3, но «легко» строго дольше «хорошо» (3)
+  assert.deepEqual([2, 3, 4].map(r => sm2.next(rev(1, 1.3), r).interval_days), [1, 2, 3], "малый интервал, низкий ease: трудно < хорошо < легко");
+  for (const prev of [1, 2, 3, 5, 10, 40]) for (const e of [1.3, 1.5, 2, 2.5, 3]) { const [h, g, ea] = [2, 3, 4].map(r => sm2.next(rev(prev, e), r).interval_days); assert.ok(h < g && g < ea, `prev=${prev} ease=${e}: ${h}<${g}<${ea}`); }
 });
 
 test("SM-2: ease не падает ниже 1,3; lapses копятся", () => {
