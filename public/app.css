@@ -65,3 +65,4 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);bor
 .swipe-hint{display:flex;justify-content:space-between;gap:8px;font-size:14px;color:var(--mut)}
 .swipe-hint .sw-left{color:var(--bad)} .swipe-hint .sw-down{color:var(--warn)} .swipe-hint .sw-right{color:var(--ok)} .swipe-hint .sw-up{color:var(--acc)}
 .swipe-hint:has(.sw-left:only-child){justify-content:center}
+.swipe-hint.dim{justify-content:center;text-align:center;opacity:.8}

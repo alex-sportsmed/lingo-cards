@@ -199,6 +199,7 @@
     if (ex === "flip") {
       // Флип: касание карточки показывает ответ, отдельной кнопки нет.
       box.classList.add("tap");
+      actions.replaceChildren(el("div", { class: "swipe-hint dim" }, S.session.tapHint));
       const prompt_el = el("div", { class: "prompt" + multi }, prompt);
       box.append(prompt_el, ...details(c, false));
       box.addEventListener("click", () => {
