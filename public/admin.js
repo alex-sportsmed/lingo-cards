@@ -73,6 +73,7 @@
         el("button", { class: "btn", onclick: () => editDialog(null) }, "+ Новая")),
       el("div", { class: "filters" },
         el("span", { class: "counter" }, `Показано ${rows.length} из ${state.items.length}. Выбрано: ${selIds.length}.`),
+        el("button", { class: "btn sec", disabled: !drafts.length, onclick: () => { state.selected = new Set(drafts.map(r => r.id)); render(); } }, `Выбрать черновики (${drafts.length})`),
         el("button", { class: "btn sec", onclick: () => { rows.forEach(r => state.selected.add(r.id)); render(); } }, "Выбрать все показанные"),
         el("button", { class: "btn sec", onclick: () => { state.selected.clear(); render(); } }, "Снять выбор"),
         el("button", { class: "btn", disabled: !selIds.length, onclick: () => bulk(selIds, { status: "active" }) }, "Активировать выбранные"),
