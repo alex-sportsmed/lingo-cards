@@ -26,6 +26,10 @@
 - Тесты: `node --test test/core.test.js`; `bash test/pg_up.sh && python3 -I test/test_db.py` (локальный Postgres 16, 26 тестов); `python3 -I test/test_norm_equiv.py`; `node test/ui_smoke.js`, `node test/tts_sync_smoke.js` и `node test/admin_export_smoke.js` (нужен `npm i --no-save jsdom`; `ui_smoke` проверяет и парадигму: цветные спаны, флип без обратной карточки).
 - На Mac: `brew install postgresql@16`; Python-тесты через `.venv/bin/python3 -I …` (`python3 -m venv .venv && .venv/bin/pip install "psycopg[binary]"`; `-I` не видит пакеты из `pip --user`). `pg_up.sh` сам выбирает Linux/Mac.
 
+## Работа с git
+- Коммитить и пушить в `main` без вопросов, когда задача сделана и тесты проходят (с 03.12.2026, решение Alex). Пуш = деплой в прод, поэтому при падающих тестах не пушить.
+- Не делать без отдельной просьбы: force-push, `commit --amend`, `rebase`, `reset --hard`, правка уже опубликованных коммитов (в `.claude/settings.json` они в deny). Если пуш отклонён из-за новых коммитов в `origin/main` — сказать Alex, а не переписывать историю.
+
 ## Ловушки
 - Нормализация текста живёт в двух местах (`private.norm` и `core/normalize.js`) — менять только вместе, тест сверяет.
 - Ключ `sb_publishable_…` не JWT: слать только в `apikey`, в `Authorization` нельзя (401). Worker это учитывает.
