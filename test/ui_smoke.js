@@ -163,4 +163,29 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   ok([...wt8.document.querySelectorAll(".foot a")].some(a => a.textContent === "Сброс дня"), "«Сброс дня» есть и в подвале");
   empty = false; rb.click(); await tick(); await tick();
   ok(calls.join(",") === "0,1" && !!wt8.document.querySelector(".card"), "сброс дня: повторный запрос очереди со сдвигом 1 сутки, карточки появились (" + calls.join(",") + ")");
+
+  // Озвучка из файла: Audio с адресом бакета; 404 → откат на синтез; повторно этот адрес не пробуется
+  const urls = [], synthSpoken = [];
+  const mkAud = (queue, failUrls) => {
+    const w = mk(`<main id="app"></main>`, ["core/audio.js", "core/markup.js", "core/normalize.js", "core/sm2.js", "core/answers.js"], { ...api, queue: async () => queue });
+    w.LINGO_CONFIG = { supabaseUrl: "https://x.supabase.co", supabaseKey: "k" };
+    w.Audio = function (u) { this.u = u; this.l = {}; urls.push(u); this.addEventListener = (e, f) => { this.l[e] = f; }; this.pause = () => {};
+      this.play = () => failUrls ? (setTimeout(() => this.l.error && this.l.error(), 0), Promise.reject(Object.assign(new Error("x"), { name: "NotSupportedError" }))) : Promise.resolve(); };
+    w.SpeechSynthesisUtterance = function (t) { this.text = t; };
+    w.speechSynthesis = { getVoices: () => [], speak: u => synthSpoken.push(u.text), cancel() {} };
+    w.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
+    return w;
+  };
+  const AUc = require(P + "core/audio.js");
+  const wa1 = mkAud([{ ...items[1], direction: "recognize", text: "dog", item_id: "i2" }], false);
+  await tick(); await tick();
+  wa1.document.querySelector(".spk").click();
+  ok(urls.length === 1 && urls[0] === AUc.url("https://x.supabase.co", "i2", "dog") && synthSpoken.length === 0, "🔊: играется файл из Storage, синтеза нет (" + urls[0] + ")");
+  urls.length = 0;
+  const wa2 = mkAud([{ ...items[1], direction: "recognize", text: "dog", item_id: "i2" }], true);
+  await tick(); await tick();
+  wa2.document.querySelector(".spk").click(); await tick(); await tick();
+  ok(urls.length === 1 && synthSpoken.join() === "dog", "файла нет (404) → откат на синтез iPhone");
+  wa2.document.querySelector(".spk").click(); await tick(); await tick();
+  ok(urls.length === 1 && synthSpoken.length === 2, "после неудачи адрес больше не запрашивается, сразу синтез");
 })().catch(e => { console.error("ОШИБКА", e); process.exit(1); });

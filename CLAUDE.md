@@ -9,7 +9,7 @@
 - Нет: TPR, ИИ-автозаполнение по API, push, картинки, много пользователей. Автоперевод при создании карточки (DeepL Free, Claude API) рассмотрен и отклонён 30.11.2026: переводы — через импорт из чата.
 - Наполнение: пакетный импорт CSV/JSON (списки через `|`), по умолчанию черновики; запрос для чата лежит во вкладке «Импорт».
 - `mnemonic` — свободный текст у любой единицы.
-- Произношение (с 03.12.2026, только English): встроенный `speechSynthesis` iPhone, кнопка 🔊 в углу карточки, автозвук при показе ответа, акцент en-GB/en-US (в подвале, хранится в localStorage `lingo.accent`/`lingo.auto`). Если голоса не устроят — запасной вариант: заранее озвученные mp3 (Azure TTS) в Supabase Storage + `items.audio_url`; `speak()` тогда сначала ищет файл.
+- Произношение (с 03.12.2026, только English): кнопка 🔊 в углу карточки, автозвук при показе ответа (в подвале: «Автозвук», «Акцент» GB/US для запасного синтеза; localStorage `lingo.auto`/`lingo.accent`). Источник звука: озвученный Azure-нейроголосом mp3 из публичного бакета Supabase Storage `audio` (путь `<item_id>/<хэш текста>.mp3`, имя считает `core/audio.js`, одно правило для приложения и скрипта; правка текста «отвязывает» файл); нет файла (404) — запасной встроенный `speechSynthesis` iPhone (качество решено считать плохим, поэтому основной — файлы). Озвучивает скрипт `scripts/tts_sync.mjs` на Mac (ключи из окружения, только недостающее, `--dry` считает знаки; бесплатно 500 000 знаков/мес). Alex: «встроенный голос отвратительный», поэтому выбран вариант с файлами.
 - Карточка-парадигма (литовский глагол: все формы столбиком на одной карточке): флажок `items.one_way` — одна карточка recognize, produce не создаётся, только флип. Меняющиеся окончания подсвечиваются разметкой `{{1:k}}` (цвет 1–3) в поле `text`; в `translation` разметка не показывается. Переносы строк в `text`/`translation` показываются как есть.
 - Метрика: ≥80% дней месяца без просрочки к вечеру; retention зрелых карточек ≥85%.
 - Допущения (не подтверждены): produce-карточка создаётся после первой «хорошо/легко» на recognize; лимиты 10/10 новых и 200 повторов; день с 04:00 Europe/Vilnius; «трудная» при 3 «снова»; один пропуск на cloze (первый `[[…]]`).
@@ -17,10 +17,12 @@
 ## Структура
 - `supabase/migrations/002_one_way.sql` — миграция для живой базы (one_way, новая `private.norm`, `apply_review`, `study_queue` + `one_way`); идемпотентна, запускается вручную в SQL Editor. `schema.sql` = старая схема + эта миграция (тест 12 в `test_db.py` сверяет).
 - `supabase/migrations/003_delete_items.sql` — право delete на items (идемпотентна, вручную в SQL Editor).
+- `supabase/migrations/004_audio.sql` — бакет `audio` + политика владельца (вручную в SQL Editor; в `schema.sql` не входит: схемы storage нет в локальном Postgres).
+- `scripts/tts_sync.mjs` — озвучка английских единиц и примеров (Azure Speech → Storage); `test/tts_sync_smoke.js` проверяет его на mock-сервере.
 - `supabase/schema.sql` — таблицы items → cards → reviews, settings; RLS «только владелец» (`private.is_owner()`); функции `apply_review` (идемпотентна по id отметки), `study_queue`, `today_stats`, `ping`, `am_i_owner`. `setup_owner.sql` — внести email владельца.
 - `public/core/` — чистая логика (SM-2, normalize, answers/cloze/choice, import, markup — разбор разметки подсветки: `parse/strip/validate/nodes`; подключать раньше normalize и import). SM-2 считается в JS, база только проверяет диапазоны.
 - `public/app.js` — экран практики; `public/admin.js` — админка; `public/api.js` — Supabase; `worker/index.mjs` — суточный keepalive (`/api/health`).
-- Тесты: `node --test test/core.test.js`; `bash test/pg_up.sh && python3 -I test/test_db.py` (локальный Postgres 16, 26 тестов); `python3 -I test/test_norm_equiv.py`; `node test/ui_smoke.js` и `node test/admin_export_smoke.js` (нужен `npm i --no-save jsdom`; `ui_smoke` проверяет и парадигму: цветные спаны, флип без обратной карточки).
+- Тесты: `node --test test/core.test.js`; `bash test/pg_up.sh && python3 -I test/test_db.py` (локальный Postgres 16, 26 тестов); `python3 -I test/test_norm_equiv.py`; `node test/ui_smoke.js`, `node test/tts_sync_smoke.js` и `node test/admin_export_smoke.js` (нужен `npm i --no-save jsdom`; `ui_smoke` проверяет и парадигму: цветные спаны, флип без обратной карточки).
 - На Mac: `brew install postgresql@16`; Python-тесты через `.venv/bin/python3 -I …` (`python3 -m venv .venv && .venv/bin/pip install "psycopg[binary]"`; `-I` не видит пакеты из `pip --user`). `pg_up.sh` сам выбирает Linux/Mac.
 
 ## Ловушки

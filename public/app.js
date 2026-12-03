@@ -39,16 +39,39 @@
   /* ---------------------------------------------------------------- произношение (встроенный синтез iPhone, только English) */
   const ls = { get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
   const hasTTS = () => typeof window.speechSynthesis !== "undefined" && typeof window.SpeechSynthesisUtterance !== "undefined";
-  const canSpeak = c => c.lang === "en" && hasTTS();
+  const hasAudio = () => typeof window.Audio !== "undefined" && !!(window.LINGO_CONFIG && window.LINGO_CONFIG.supabaseUrl) && !!(window.LingoCore && LingoCore.audio);
+  const canSpeak = c => c.lang === "en" && (hasTTS() || hasAudio());
   function pickVoice(accent) {
     const norm = l => (l || "").replace("_", "-").toLowerCase();
     const vs = (speechSynthesis.getVoices() || []).filter(v => norm(v.lang) === accent.toLowerCase());
     const rank = v => (/premium/i.test(v.name) ? 0 : /enhanced|improved/i.test(v.name) ? 1 : 2) * 2 + (v.localService ? 0 : 1);
     return vs.sort((a, b) => rank(a) - rank(b))[0] || null;
   }
-  function speak(text) {
+  /* Сначала озвученный файл (Azure → Supabase Storage, scripts/tts_sync.mjs); нет файла — синтез iPhone. */
+  const missing = new Set();
+  let playing = null;
+  function speak(text, c) {
     const t = (text || "").replace(/\s+/g, " ").trim();
-    if (!t || !hasTTS()) return;
+    if (!t) return;
+    if (playing) { try { playing.pause(); } catch {} playing = null; }
+    if (hasTTS()) speechSynthesis.cancel();
+    if (c && c.item_id && hasAudio()) {
+      const url = LingoCore.audio.url(window.LINGO_CONFIG.supabaseUrl, c.item_id, t);
+      if (!missing.has(url)) {
+        let done = false;
+        const fallback = () => { if (done) return; done = true; missing.add(url); synth(t); };
+        const a = new Audio(url);
+        playing = a;
+        a.addEventListener("error", fallback, { once: true });
+        const pr = a.play();
+        if (pr && pr.catch) pr.catch(e => { if (!e || e.name !== "NotAllowedError") fallback(); });
+        return;
+      }
+    }
+    synth(t);
+  }
+  function synth(t) {
+    if (!hasTTS()) return;
     const accent = ls.get("lingo.accent", "en-GB");
     const u = new SpeechSynthesisUtterance(t);
     u.lang = accent; u.rate = 0.9;
@@ -56,7 +79,7 @@
     speechSynthesis.cancel();
     speechSynthesis.speak(u);
   }
-  const spkBtn = text => el("button", { class: "spk", type: "button", "aria-label": S.sound.play, onclick: e => { e.stopPropagation(); speak(text); } }, "🔊");
+  const spkBtn = (text, c) => el("button", { class: "spk", type: "button", "aria-label": S.sound.play, onclick: e => { e.stopPropagation(); speak(text, c); } }, "🔊");
   const accText = () => `${S.sound.accent}: ${ls.get("lingo.accent", "en-GB") === "en-GB" ? "GB" : "US"}`;
   const autoText = () => `${S.sound.auto}: ${ls.get("lingo.auto", "1") === "1" ? S.sound.on : S.sound.off}`;
 
@@ -89,7 +112,7 @@
     const auto = el("a", { href: "#", onclick: e => { e.preventDefault(); ls.set("lingo.auto", ls.get("lingo.auto", "1") === "1" ? "0" : "1"); auto.textContent = autoText(); } }, autoText());
     return el("div", { class: "bar foot" },
       el("a", { href: "/admin.html" }, S.nav.admin),
-      hasTTS() && acc, hasTTS() && auto,
+      hasTTS() && acc, (hasTTS() || hasAudio()) && auto,
       el("a", { href: "#", onclick: e => { e.preventDefault(); st.shift += 1; load(); } }, S.session.resetDay),
       el("a", { href: "#", onclick: async e => { e.preventDefault(); await api.signOut(); boot(); } }, S.nav.logout));
   }
@@ -137,12 +160,12 @@
     const box = el("div", { class: "card" });
     let clozeP = null, spk = null;
     // 🔊 в углу карточки: у recognize английское видно сразу; у produce и cloze кнопка появляется вместе с ответом
-    const addSpk = text => { if (spk) spk.remove(); spk = spkBtn(text); box.classList.add("has-spk"); box.append(spk); };
+    const addSpk = text => { if (spk) spk.remove(); spk = spkBtn(text, c); box.classList.add("has-spk"); box.append(spk); };
     const afterAnswer = () => {
       if (!canSpeak(c)) return;
       const t = ex === "cloze" && clozeP ? clozeP.before + clozeP.target + clozeP.after : M.strip(c.text);
       if (c.direction === "produce" || ex === "cloze") addSpk(t);
-      if (ls.get("lingo.auto", "1") === "1") speak(t);
+      if (ls.get("lingo.auto", "1") === "1") speak(t, c);
     };
     if (canSpeak(c) && c.direction === "recognize" && ex !== "cloze") addSpk(M.strip(c.text));
     const actions = el("div", { class: "row" });

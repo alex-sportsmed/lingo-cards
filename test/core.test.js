@@ -407,3 +407,20 @@ test("импорт: JSON с one_way и \\n", () => {
   assert.equal(r.toInsert[0].text, "a\nb");
   assert.equal(r.toInsert[0].one_way, true);
 });
+
+// ---------------------------------------------------------------- озвучка: имена файлов (3)
+const AU = require("../public/core/audio.js");
+test("audio.plain: разметка и пробелы убираются", () => {
+  assert.equal(AU.plain("  He will [[give  up]]\nsmoking. "), "He will give up smoking.");
+  assert.equal(AU.plain("va{{1:k}}"), "vak");
+});
+test("audio.path: зависит от id и текста, не от регистра/пробелов/разметки", () => {
+  const a = AU.path("id1", "Give up"), b = AU.path("id1", "  give   UP ");
+  assert.equal(a, b);
+  assert.notEqual(a, AU.path("id1", "give in"));
+  assert.notEqual(a, AU.path("id2", "give up"));
+  assert.match(a, /^id1\/[0-9a-f]{14}\.mp3$/);
+});
+test("audio.url: публичный адрес бакета", () => {
+  assert.equal(AU.url("https://x.supabase.co/", "i", "cat"), "https://x.supabase.co/storage/v1/object/public/audio/" + AU.path("i", "cat"));
+});
