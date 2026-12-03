@@ -162,6 +162,15 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   const wa5 = mkAud([items[2]], false);   // lt
   await tick(); await tick();
   ok(!wa5.document.querySelector(".spk"), "литовский: кнопки 🔊 нет");
+
+  // Повторное нажатие во время автозвука прерывает прошлый play() (AbortError) — это не «нет файла»
+  urls.length = 0;
+  const wa6 = mkAud([{ ...items[1], direction: "recognize", text: "dog", item_id: "i2" }], false);
+  wa6.Audio = function (u) { this.l = {}; urls.push(u); this.addEventListener = (e, f) => { this.l[e] = f; }; this.pause = () => {}; this.play = () => Promise.reject(Object.assign(new Error("interrupted"), { name: "AbortError" })); };
+  await tick(); await tick();
+  wa6.document.querySelector(".spk").click(); await tick(); await tick();
+  wa6.document.querySelector(".spk").click(); await tick(); await tick();
+  ok(urls.length === 2 && !wa6.document.querySelector(".spk.nofile"), "AbortError не считается отсутствием файла: кнопка не гаснет, адрес запрашивается снова");
   // «Сброс дня»: пустая очередь → кнопка → запрос очереди со сдвигом на сутки
   const calls = [];
   let empty = true;

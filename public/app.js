@@ -57,7 +57,7 @@
     playing = a;
     a.addEventListener("error", fail, { once: true });
     const pr = a.play();
-    if (pr && pr.catch) pr.catch(e => { if (!e || e.name !== "NotAllowedError") fail(); });
+    if (pr && pr.catch) pr.catch(e => { if (!e || (e.name !== "NotAllowedError" && e.name !== "AbortError")) fail(); });   // AbortError — мы сами прервали (повторное нажатие/автозвук), это не «нет файла»
   }
   const spkBtn = (text, c) => el("button", { class: "spk", type: "button", "aria-label": S.sound.play, onclick: e => { e.stopPropagation(); speak(text, c, e.currentTarget); } }, "🔊");
   const autoText = () => `${S.sound.auto}: ${ls.get("lingo.auto", "1") === "1" ? S.sound.on : S.sound.off}`;
