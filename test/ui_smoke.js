@@ -16,10 +16,11 @@ function mk(html, scripts, api) {
 function swipe(win, dir) {
   const card = win.document.querySelector(".card.swipe");
   if (!card) throw new Error("карточка не в режиме смахивания");
-  const d = { left: [-120, 0], right: [120, 0], up: [0, -120], down: [0, 120] }[dir];
+  const d = { left: [-500, 0], right: [500, 0], up: [0, -200], down: [0, 200] }[dir];
   const ev = (t, x, y) => { const e = new win.Event(t, { bubbles: true }); e.clientX = x; e.clientY = y; card.dispatchEvent(e); };
   ev("pointerdown", 100, 100); ev("pointermove", 100 + d[0] / 2, 100 + d[1] / 2); ev("pointerup", 100 + d[0], 100 + d[1]);
 }
+const flushHold = w => w.dispatchEvent(new w.Event("pagehide"));   // оценка пишется через 3 с или при уходе из приложения
 const tick = () => new Promise(r => setTimeout(r, 20));
 const items = [
   { card_id: "c1", item_id: "i1", direction: "recognize", state: "new", interval_days: 0, ease: 2.5, reps: 0, lapses: 0, is_new: true, lang: "en", kind: "word", subtype: null, text: "cat", translation: "кошка", examples: ["The [[cat]] sleeps."], accepted_answers: [], mnemonic: "кот", note: null },
@@ -70,16 +71,16 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   w2.localStorage.setItem("lingo.lang", "lt");
   w2.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
   await tick(); await tick();
-  const seg = t => [...w2.document.querySelectorAll(".seg button")].find(b => b.textContent === t);
+  const seg = t => [...w2.document.querySelectorAll(".seg button")].find(b => b.textContent.startsWith(t));
   console.log("язык восстановлен (lt):", langs[0] === "lt" && seg("Lietuvių").className === "on");
   seg("English").click(); await tick(); await tick();
-  console.log("выбор English сохранён:", w2.localStorage.getItem("lingo.lang") === "en" && langs.at(-1) === "en");
-  console.log("кнопки языков: только English и Lietuvių:", [...w2.document.querySelectorAll(".seg button")].map(b => b.textContent).join() === "English,Lietuvių");
+  console.log("выбор English сохранён:", w2.localStorage.getItem("lingo.lang") === "en" && langs.at(-2) === "en");   // последняя загрузка: сначала выбранный язык, затем соседний (для счётчика)
+  console.log("кнопки языков: только English и Lietuvių:", [...w2.document.querySelectorAll(".seg button")].map(b => b.textContent.replace(/ \d+$/, "")).join() === "English,Lietuvių");
   const w5 = mk(`<main id="app"></main>`, ["core/markup.js", "core/normalize.js", "core/sm2.js", "core/answers.js"], { ...api, queue: async l => { langs.push(l); return items.map(x => ({ ...x })); } });
   w5.localStorage.setItem("lingo.lang", "xx");
   w5.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
   await tick(); await tick();
-  console.log("по умолчанию English (и старое значение сбрасывается):", langs.at(-1) === "en" && [...w5.document.querySelectorAll(".seg button.on")].map(b => b.textContent).join() === "English");
+  console.log("по умолчанию English (и старое значение сбрасывается):", langs.at(-2) === "en" && [...w5.document.querySelectorAll(".seg button.on")].map(b => b.textContent.replace(/ \d+$/, "")).join() === "English");
 
   // Парадигма: one_way-карточка с подсветкой, переносами строк и разметкой в translation.
   const paradigm = { card_id: "p1", item_id: "ip1", direction: "recognize", state: "new", interval_days: 0, ease: 2.5, reps: 0, lapses: 0, is_new: true, lang: "lt", kind: "phrase", subtype: null, text: "važiuoti\nvažiuo{{1:k}}\nvažiuo{{1:kime}}\nvažiuo{{2:kite}}", translation: "ехать\nезжай{{3:!}}\nедемте\nезжайте", examples: [], accepted_answers: [], mnemonic: "вожу-ок", note: "повелительное\nнаклонение", one_way: true };
@@ -111,13 +112,15 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   ok(order.join(",").endsWith("note,mn"), "порядок после форм: заметка, мнемоника (" + order.join(",") + ")");
   ok(!junk(), "оборот без мусора");
   swipe(w3, "right"); await tick(); await tick();
+  ok(sent3.length === 0, "оценка уходит в базу не сразу (3 с на «Отменить»)");
+  flushHold(w3); await tick();
   ok(sent3.length === 1 && sent3[0].card_id === "p1" && sent3[0].exercise === "flip" && sent3[0].rating === 3, "отметка flip:3 отправлена");
   // вторая — en с разметкой и HTML-подобным текстом: флип, никаких тегов в DOM
   prompt = A3().querySelector(".prompt");
   ok(prompt && prompt.querySelector("span.hl1") && !A3().querySelector("b") && prompt.textContent === "big <b>cat</b>", "HTML из данных не интерпретируется (textContent)");
   ok(!A3().querySelector("input") && !A3().querySelector("button.opt"), "en-карточка с разметкой — только флип");
   A3().querySelector(".card").click(); await tick();
-  swipe(w3, "right"); await tick(); await tick();
+  swipe(w3, "right"); await tick(); await tick(); flushHold(w3); await tick();
   ok(A3().textContent.includes("На сегодня всё") && sent3.length === 2, "очередь закончилась, обратных карточек не появилось");
 
   // Старый ответ базы (до миграции, без поля one_way): многострочный текст всё равно идёт как парадигма.
@@ -167,7 +170,10 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   if (d4.querySelector(".card.tap")) d4.querySelector(".card").click(); else { d4.querySelector("input").value = "dog"; [...d4.querySelectorAll("button")].find(b => b.textContent === "Проверить").click(); }
   await tick();
   ok(urls.length === 0, "автозвук выключен: после ответа не играет");
-  ok([...d4.querySelectorAll(".foot a")].map(a => a.textContent).includes("Автозвук: нет") && ![...d4.querySelectorAll(".foot a")].some(a => /Акцент/.test(a.textContent)), "в подвале «Автозвук», настройки акцента нет");
+  ok(!d4.querySelector(".foot") && !d4.querySelector("main>a"), "нижней строки ссылок нет");
+  d4.querySelector(".gear").click();
+  const mb = [...d4.querySelectorAll(".sheet .panel > *")].map(x => x.textContent);
+  ok(mb.includes("Админка") && mb.includes("Автозвук: выкл") && mb.includes("Выйти") && !mb.some(x => /Акцент/.test(x)), "⚙-меню: Админка, Автозвук: выкл, Выйти (" + mb.join("|") + ")");
   const wa5 = mkAud([items[2]], false);   // lt
   await tick(); await tick();
   ok(!wa5.document.querySelector(".spk"), "литовский: кнопки 🔊 нет");
@@ -186,10 +192,114 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   const wt8 = mk(`<main id="app"></main>`, ["core/markup.js", "core/normalize.js", "core/sm2.js", "core/answers.js"], { ...api, queue: async (lang, shift) => { calls.push(shift || 0); return empty ? [] : [{ ...items[1] }]; } });
   wt8.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
   await tick(); await tick();
-  const rb = [...wt8.document.querySelectorAll("button")].find(b => b.textContent === "Сброс дня");
-  ok(!!rb && /На сегодня всё/.test(wt8.document.body.textContent), "пустая очередь: есть кнопка «Сброс дня»");
-  ok([...wt8.document.querySelectorAll(".foot a")].some(a => a.textContent === "Сброс дня"), "«Сброс дня» есть и в подвале");
+  const rb = [...wt8.document.querySelectorAll("button")].find(b => b.textContent === "Повторить ещё");
+  ok(!!rb && rb.className === "btn" && /На сегодня всё/.test(wt8.document.body.textContent), "пустая очередь: основная кнопка «Повторить ещё»");
+  ok(![...wt8.document.querySelectorAll("a,button")].some(b => b.textContent === "Сброс дня"), "«Сброс дня» нигде не осталось");
   empty = false; rb.click(); await tick(); await tick();
-  ok(calls.join(",") === "0,1" && !!wt8.document.querySelector(".card"), "сброс дня: повторный запрос очереди со сдвигом 1 сутки, карточки появились (" + calls.join(",") + ")");
+  ok(calls.join(",") === "0,0,1,1" && !!wt8.document.querySelector(".card"), "сброс дня: повторный запрос очереди со сдвигом 1 сутки, карточки появились (" + calls.join(",") + ")");
 
+  // ---- Новый экран повторения: интервалы на плашке = записанному, отмена, подсказки, диагональ, прогресс, счётчики, мнемоника
+  const SMc = require(P + "core/sm2.js");
+  const mkq = (queue, qo, store) => {
+    const rev = [];
+    const w = mk(`<main id="app"></main>`, ["core/audio.js", "core/markup.js", "core/normalize.js", "core/sm2.js", "core/answers.js"],
+      { ...api, pool: async () => [], queue: async l => l === "lt" ? (qo || []) : queue.map(x => ({ ...x })), review: async r => { rev.push(r); return { sent: true }; } });
+    w.LINGO_CONFIG = { supabaseUrl: "https://x.supabase.co", supabaseKey: "k" };
+    w.Audio = function () { this.addEventListener = () => {}; this.pause = () => {}; this.play = () => Promise.resolve(); };
+    for (const [k, v] of Object.entries(store || {})) w.localStorage.setItem(k, v);
+    w.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
+    return { w, rev, doc: w.document };
+  };
+  const card = (o = {}) => ({ ...items[1], direction: "recognize", ...o });
+  const rv = card({ card_id: "r1", text: "bird", translation: "птица", mnemonic: "берд-берёт", lang: "en", state: "review", interval_days: 6, ease: 2.5, reps: 4 });
+  const r2 = card({ card_id: "r2", text: "fish", translation: "рыба", lang: "en" });
+  const nw = card({ card_id: "n1", text: "owl", translation: "сова", state: "new", interval_days: 0, reps: 0, is_new: true });
+  const mv = (w, dx, dy, up = true) => {
+    const c = w.document.querySelector(".card.swipe");
+    const ev = (t, x, y) => { const e = new w.Event(t, { bubbles: true }); e.clientX = x; e.clientY = y; c.dispatchEvent(e); };
+    ev("pointerdown", 100, 100); ev("pointermove", 100 + dx, 100 + dy); if (up) ev("pointerup", 100 + dx, 100 + dy);
+    return c;
+  };
+
+  // интервалы: подсказки и плашка совпадают с SM.next и с записанным
+  const q1 = mkq([rv, r2], [nw, nw]);
+  await tick(); await tick();
+  const d = q1.doc;
+  ok(!d.querySelector(".foot") && ![...d.querySelectorAll("button")].some(b => /Хорошо|Легко|Трудно/.test(b.textContent)), "кнопок оценки нет");
+  ok(!/осталось/.test(d.body.textContent), "текста «осталось» нет");
+  ok([...d.querySelectorAll(".seg button")].map(b => b.textContent).join() === "English 2,Lietuvių 2", "счётчики языков в переключателе (" + [...d.querySelectorAll(".seg button")].map(b => b.textContent).join() + ")");
+  ok(!!d.querySelector(".prog i") && d.querySelector(".prog i").style.width === "0%", "полоса прогресса сессии: 0%");
+  ok(!!d.querySelector(".swipe-hint") && /Коснись карточки/.test(d.body.textContent), "до переворота: «Коснись карточки…» (сессия 1)");
+  ok(!d.querySelector(".card.swipe"), "до переворота свайпа нет");
+  d.querySelector(".card").click(); await tick();
+  const exp = { left: SMc.next(rv, 1).interval_days, down: SMc.next(rv, 2).interval_days, right: SMc.next(rv, 3).interval_days, up: SMc.next(rv, 4).interval_days };
+  const hint = x => d.querySelector(".hint.h-" + x).textContent;
+  ok(hint("left") === `Снова · ${exp.left} д` && hint("down") === `Трудно · ${exp.down} д` && hint("right") === `Хорошо · ${exp.right} д` && hint("up") === `Легко · ${exp.up} д`, "подсказки по сторонам с интервалами SM.next (" + ["left","down","right","up"].map(hint).join(" / ") + ")");
+  ok(!!d.querySelector(".mn") && d.querySelector(".mn").textContent === "берд-берёт", "мнемоника на обороте");
+  ok(d.querySelector(".prompt").classList.contains("q-dim") && !!d.querySelector(".answer") && !!d.querySelector(".sep") && !d.querySelector("hr"), "оборот: вопрос приглушён, ответ крупный, разделитель .sep");
+  ok(!!d.querySelector(".spk svg") && !/🔊|🔇/.test(d.querySelector(".spk").textContent), "иконка звука — SVG-динамик");
+  // диагональ ниже порога и недолёт — ничего не оценивают
+  mv(q1.w, 200, 190); await tick();
+  ok(q1.rev.length === 0 && !!d.querySelector(".card.swipe") && !d.querySelector(".card.swipe").dataset.dir, "диагональ: нет оценки, нет направления");
+  mv(q1.w, 100, 0); await tick();
+  ok(q1.rev.length === 0 && !d.querySelector(".card.swipe").dataset.dir, "горизонталь ниже порога (30% ширины): отмена");
+  mv(q1.w, 0, 40); await tick();
+  ok(q1.rev.length === 0, "вниз ниже порога: «Трудно» не срабатывает");
+  // плашка во время перетаскивания: проявляется, у парадигмы прижата к верху (класс para)
+  const cc = mv(q1.w, 400, 5, false);
+  const bdg = d.querySelector(".sw-badge");
+  ok(bdg.textContent === `Хорошо · ${exp.right} д` && bdg.style.opacity === "1" && cc.dataset.dir === "right" && /rotate/.test(cc.style.transform), "за порогом плашка «Хорошо · N д» непрозрачна, карточка наклонена");
+  mv(q1.w, 100, 5, false);
+  ok(Number(bdg.style.opacity) < 1 && Number(bdg.style.opacity) > 0, "до порога плашка полупрозрачна");
+  cc.dispatchEvent(new q1.w.Event("pointercancel", { bubbles: true }));
+  // оценка вправо → в базу ровно то, что показано
+  mv(q1.w, 500, 0); await tick();
+  ok(q1.rev.length === 0 && d.querySelector(".toast.on") && /Отменить/.test(d.querySelector(".toast").textContent), "после оценки тост «Отменить», запись ещё не ушла");
+  ok(d.querySelector(".prog i").style.width === "50%" && /English 1/.test(d.querySelector(".seg button.on").textContent), "прогресс 1 из 2, счётчик English 1 обновился");
+  // отмена: карточка возвращается, ничего не записано
+  [...d.querySelectorAll(".toast button")].find(b => b.textContent === "Отменить").click(); await tick();
+  ok(d.querySelector(".prompt").textContent === "bird" && !d.querySelector(".card.swipe") && d.querySelector(".prog i").style.width === "0%" && !d.querySelector(".toast.on"), "«Отменить»: вернулась та же карточка (не перевёрнутая), прогресс откатился");
+  d.querySelector(".card").click(); await tick();
+  mv(q1.w, 0, -200); await tick();                          // ↑ Легко
+  ok(d.querySelector(".prompt").textContent === "fish", "следующая карточка показана сразу");
+  flushHold(q1.w); await tick();
+  ok(q1.rev.length === 1 && q1.rev[0].rating === 4 && q1.rev[0].interval_days === exp.up && q1.rev[0].card_id === "r1", "закрытие приложения (pagehide) сразу пишет оценку: ↑ = 4, интервал = показанному");
+  // вниз за порогом = «Трудно»
+  d.querySelector(".card").click(); await tick();
+  mv(q1.w, 0, 200); await tick(); flushHold(q1.w); await tick();
+  ok(q1.rev.length === 2 && q1.rev[1].rating === 2, "↓ = «Трудно»");
+
+  // «Снова»: отмена убирает копию из очереди
+  const q2 = mkq([rv], []);
+  await tick(); await tick();
+  q2.doc.querySelector(".card").click(); await tick();
+  mv(q2.w, -500, 0); await tick();
+  ok(q2.doc.querySelector(".prompt").textContent === "bird" && q2.doc.querySelector(".card.tap"), "«Снова»: карточка вернулась в этой же сессии");
+  [...q2.doc.querySelectorAll(".toast button")].find(b => b.textContent === "Отменить").click(); await tick();
+  q2.doc.querySelector(".card").click(); await tick(); mv(q2.w, 500, 0); await tick(); flushHold(q2.w); await tick();
+  ok(q2.rev.length === 1 && q2.rev[0].rating === 3 && /На сегодня всё/.test(q2.doc.body.textContent), "после отмены «Снова» дубликата в очереди нет, записана только итоговая оценка");
+
+  // подсказки: первые 3 сессии, затем скрыты
+  const q3 = mkq([rv], [], { "lingo.sessions": "3" });
+  await tick(); await tick();
+  q3.doc.querySelector(".card").click(); await tick();
+  ok(!q3.doc.querySelector(".hint") && !/Коснись карточки/.test(q3.doc.body.textContent) && q3.w.localStorage.getItem("lingo.sessions") === "4", "4-я сессия: подсказок и «Коснись карточки…» нет");
+  const q4 = mkq([rv], [], { "lingo.sessions": "2" });
+  await tick(); await tick();
+  q4.doc.querySelector(".card").click(); await tick();
+  ok(!!q4.doc.querySelector(".hint.h-right") && q4.w.localStorage.getItem("lingo.sessions") === "3", "3-я сессия: подсказки ещё есть");
+  // парадигма: плашка у верхнего края (класс para), формы не ломаются
+  const q5 = mkq([{ ...paradigm }], []);
+  await tick(); await tick();
+  ok(q5.doc.querySelector(".card.para") && q5.doc.querySelector(".card .sw-badge") === null, "парадигма: класс para, плашки до переворота нет");
+  q5.doc.querySelector(".card").click(); await tick();
+  ok(q5.doc.querySelector(".card.para .sw-badge") && q5.doc.querySelectorAll(".pl").length === 4, "парадигма после переворота: плашка в карточке, формы на месте");
+  // тап по иконке звука не оценивает и не переворачивает
+  const q6 = mkq([card({ card_id: "a1", text: "dog", item_id: "i2" })], []);
+  await tick(); await tick();
+  { let prop = false; q6.doc.querySelector(".card").addEventListener("click", () => { prop = true; }); q6.doc.querySelector(".spk").click(); ok(!prop && !!q6.doc.querySelector(".card.tap"), "клик по иконке звука не всплывает и не переворачивает"); }
+  // большие интервалы — в месяцах с запятой
+  const q7 = mkq([{ ...rv, interval_days: 20 }], []);
+  await tick(); await tick(); q7.doc.querySelector(".card").click(); await tick();
+  ok(/^Хорошо · 1,7 мес$/.test(q7.doc.querySelector(".hint.h-right").textContent), "формат интервала: 1,7 мес");
 })().catch(e => { console.error("ОШИБКА", e); process.exit(1); });

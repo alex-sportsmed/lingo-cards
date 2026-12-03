@@ -49,57 +49,109 @@
     if (!t || !c || !c.item_id || !hasAudio()) return;
     if (playing) { try { playing.pause(); } catch {} playing = null; }
     const url = LingoCore.audio.url(window.LINGO_CONFIG.supabaseUrl, c.item_id, t);
+    const on = v => { if (btn) btn.classList.toggle("playing", v); };
     if (btn) btn.classList.remove("nofile");
     if (isMissing(url)) { if (btn) btn.classList.add("nofile"); return; }
     let done = false;
-    const fail = () => { if (done) return; done = true; missing.set(url, Date.now()); if (btn) btn.classList.add("nofile"); };
+    const fail = () => { on(false); if (done) return; done = true; missing.set(url, Date.now()); if (btn) btn.classList.add("nofile"); };
     const a = new Audio(url);
     playing = a;
     a.addEventListener("error", fail, { once: true });
+    a.addEventListener("playing", () => on(true));
+    a.addEventListener("ended", () => on(false));
+    a.addEventListener("pause", () => on(false));
+    on(true);
     const pr = a.play();
-    if (pr && pr.catch) pr.catch(e => { if (!e || (e.name !== "NotAllowedError" && e.name !== "AbortError")) fail(); });   // AbortError — мы сами прервали (повторное нажатие/автозвук), это не «нет файла»
+    if (pr && pr.catch) pr.catch(e => { if (!e || (e.name !== "NotAllowedError" && e.name !== "AbortError")) fail(); else on(false); });   // AbortError — мы сами прервали (повторное нажатие/автозвук), это не «нет файла»
   }
-  const spkBtn = (text, c) => el("button", { class: "spk", type: "button", "aria-label": S.sound.play, onclick: e => { e.stopPropagation(); speak(text, c, e.currentTarget); } }, "🔊");
-  const autoText = () => `${S.sound.auto}: ${ls.get("lingo.auto", "1") === "1" ? S.sound.on : S.sound.off}`;
+  /* Обычный динамик (с волнами, без перечёркивания); состояние «играет» — класс .playing; зона касания 44×44 */
+  function speakerIcon() {
+    const NS = "http://www.w3.org/2000/svg";
+    const mk = (tag, a) => { const n = document.createElementNS(NS, tag); for (const k in a) n.setAttribute(k, a[k]); return n; };
+    const svg = mk("svg", { viewBox: "0 0 24 24", width: "22", height: "22", "aria-hidden": "true", fill: "none", stroke: "currentColor", "stroke-width": "2", "stroke-linecap": "round", "stroke-linejoin": "round" });
+    svg.append(mk("path", { d: "M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4z", fill: "currentColor" }), mk("path", { class: "w1", d: "M15.5 9a4 4 0 0 1 0 6" }), mk("path", { class: "w2", d: "M18.2 6.2a8 8 0 0 1 0 11.6" }));
+    return svg;
+  }
+  const spkBtn = (text, c) => el("button", { class: "spk", type: "button", "aria-label": S.sound.play,
+    onpointerdown: e => e.stopPropagation(), onclick: e => { e.stopPropagation(); speak(text, c, e.currentTarget); } }, speakerIcon());
+  const autoOn = () => ls.get("lingo.auto", "1") === "1";
+  const autoText = () => `${S.sound.auto}: ${autoOn() ? S.sound.on : S.sound.off}`;
 
   /* ---------------------------------------------------------------- сессия практики */
   // Последний выбранный язык запоминается на устройстве; по умолчанию (и если там старое «Все») — English.
   const savedLang = (() => { try { const v = localStorage.getItem("lingo.lang"); return v === "lt" ? "lt" : "en"; } catch { return "en"; } })();
-  const st = { lang: savedLang, queue: [], pool: [], turn: 0, cur: null, t0: 0, loaded: false, shift: 0 };
+  const st = { lang: savedLang, queue: [], pool: [], turn: 0, cur: null, t0: 0, loaded: false, shift: 0, total: 0, done: 0, counts: {} };
+
+  /* Подсказки направлений и «Коснись карточки…» — только первые 3 сессии (запуск приложения = сессия). */
+  let sessionNo = 0, sessionCounted = false;
+  function countSession() {
+    if (sessionCounted) return;
+    sessionCounted = true;
+    sessionNo = (parseInt(ls.get("lingo.sessions", "0"), 10) || 0) + 1;
+    ls.set("lingo.sessions", String(sessionNo));
+  }
+  const showHints = () => sessionNo <= 3;
 
   async function load() {
     mount(el("div", { class: "center" }, S.session.loading));
     try {
+      await commitHold();
       await api.flush();
       // многострочные и размеченные единицы в варианты «выбора из 4» не годятся
       if (!st.pool.length) st.pool = (await api.pool()).filter(p => !isRich(p));
-      st.queue = await api.queue(st.lang, st.shift);
+      const other = st.lang === "en" ? "lt" : "en";
+      const [q, qo] = await Promise.all([api.queue(st.lang, st.shift), api.queue(other, st.shift).catch(() => null)]);
+      st.queue = q; st.total = q.length; st.done = 0;
+      st.counts = { [st.lang]: q.length, [other]: qo ? qo.length : null };
+      countSession();
       next();
     } catch (e) { mount(el("div", { class: "msg bad" }, e.message)); }
   }
 
-  function header() {
-    const seg = el("div", { class: "seg" }, [["en", S.nav.en], ["lt", S.nav.lt]].map(([v, t]) =>
-      el("button", { class: st.lang === v ? "on" : "", onclick: () => { st.lang = v; try { localStorage.setItem("lingo.lang", v); } catch {} load(); } }, t)));
-    const pend = api.pending().length;
-    return el("div", { class: "bar" }, seg,
-      el("span", { class: "counter" }, `${S.session.left}: ${st.queue.length + (st.cur ? 1 : 0)}`),
-      pend ? el("span", { class: "counter" }, S.session.pending + pend) : null);
+  /* Интервал для плашки: 1 д, 3 д, 1,5 мес, 1,2 г */
+  function fmtInterval(days) {
+    const num = x => String(Math.round(x * 10) / 10).replace(".", ",");
+    if (days < 30) return `${days} ${S.unit.d}`;
+    if (days < 365) return `${num(days / 30)} ${S.unit.mon}`;
+    return `${num(days / 365)} ${S.unit.y}`;
   }
-  function footer() {
-    const auto = el("a", { href: "#", onclick: e => { e.preventDefault(); ls.set("lingo.auto", ls.get("lingo.auto", "1") === "1" ? "0" : "1"); auto.textContent = autoText(); } }, autoText());
-    return el("div", { class: "bar foot" },
-      el("a", { href: "/admin.html" }, S.nav.admin),
-      hasAudio() && auto,
-      el("a", { href: "#", onclick: e => { e.preventDefault(); st.shift += 1; load(); } }, S.session.resetDay),
-      el("a", { href: "#", onclick: async e => { e.preventDefault(); await api.signOut(); boot(); } }, S.nav.logout));
+
+  /* Шапка: переключатель языков со счётчиками, ⚙, тонкая полоса прогресса сессии. */
+  function header() {
+    const remaining = st.queue.length + (st.cur ? 1 : 0);
+    const seg = el("div", { class: "seg" }, [["en", S.nav.en], ["lt", S.nav.lt]].map(([v, t]) => {
+      const n = v === st.lang ? remaining : st.counts[v];
+      return el("button", { class: st.lang === v ? "on" : "", onclick: () => { st.lang = v; try { localStorage.setItem("lingo.lang", v); } catch {} load(); } }, n == null ? t : `${t} ${n}`);
+    }));
+    const pct = st.total ? Math.min(100, Math.round(st.done / st.total * 100)) : 100;
+    const prog = el("div", { class: "prog", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(st.total), "aria-valuenow": String(st.done) }, el("i", { style: `width:${pct}%` }));
+    return [el("div", { class: "bar" }, seg, el("button", { class: "gear", type: "button", "aria-label": S.menu.title, onclick: openMenu }, "⚙︎")), prog];
+  }
+
+  /* Меню ⚙: админка, автозвук, выход (с подтверждением). */
+  function openMenu() {
+    if (document.querySelector(".sheet")) return;
+    const close = () => sheet.remove();
+    const auto = el("button", { class: "btn sec", type: "button", onclick: () => { ls.set("lingo.auto", autoOn() ? "0" : "1"); auto.textContent = autoText(); } }, autoText());
+    const pend = api.pending().length;
+    const sheet = el("div", { class: "sheet", onclick: e => { if (e.target === sheet) close(); } },
+      el("div", { class: "panel" },
+        el("a", { class: "btn sec", href: "/admin.html" }, S.nav.admin),
+        hasAudio() && auto,
+        el("button", { class: "btn sec", type: "button", onclick: async () => {
+          if (!window.confirm(S.menu.confirmLogout)) return;
+          close(); await commitHold(); await api.signOut(); boot();
+        } }, S.nav.logout),
+        pend ? el("div", { class: "note" }, S.session.pending + pend) : null,
+        el("button", { class: "btn sec", type: "button", onclick: close }, S.menu.close)));
+    document.body.append(sheet);
   }
 
   function next() {
     st.cur = st.queue.shift() || null;
     if (!st.cur) return mount(header(), el("div", { class: "center" }, el("h1", {}, S.session.done), el("div", { class: "note" }, S.session.doneSub),
-      el("button", { class: "btn sec", style: "margin-top:16px", onclick: () => { st.shift += 1; load(); } }, S.session.resetDay),
-      el("div", { class: "note", style: "margin-top:6px" }, S.session.resetDayHint)), footer());
+      el("button", { class: "btn", style: "margin-top:16px", onclick: () => { st.shift += 1; load(); } }, S.session.resetDay),
+      el("div", { class: "note", style: "margin-top:6px" }, S.session.resetDayHint)));
     st.t0 = Date.now();
     renderCard();
   }
@@ -128,50 +180,113 @@
     return (c._ex = { ex, choice });
   }
 
+  /* Лицевая сторона: без мнемоники. Оборот: ответ, затем (мелким курсивом) мнемоника, примеры, заметка. */
   function details(c, full) {
-    const mn = c.mnemonic && (full || c.is_new) && el("div", { class: "mn" }, `${S.session.mnemonic}: ${c.mnemonic}`);
-    const ex = full && (c.examples || []).map(x => el("div", { class: "ex" }, x.replace(/\[\[([^\]]+?)\]\]/g, "$1")));
-    const note = full && c.note && el("div", { class: "note" }, c.note);
+    if (!full) return [];
+    const mn = c.mnemonic && el("div", { class: "mn" }, c.mnemonic);
+    const ex = (c.examples || []).map(x => el("div", { class: "ex" }, x.replace(/\[\[([^\]]+?)\]\]/g, "$1")));
+    const note = c.note && el("div", { class: "note" }, c.note);
     // у парадигмы на обороте: перевод, затем заметка, затем мнемоника
     return (isMulti(c) ? [note, mn, ex] : [mn, ex, note]).flat().filter(Boolean);   // без null/false: native append превращает их в текст
   }
 
-  /* Оценка смахиванием: влево — снова, вниз — трудно, вправо — хорошо, вверх — легко. Карточка едет за пальцем. */
-  const SWIPE_MIN = 70;
-  function enableSwipe(box, pick) {
-    let p0 = null;
-    const reset = () => { box.style.transition = "transform .18s"; box.style.transform = ""; box.style.borderColor = ""; };
-    const dirOf = (dx, dy) => Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? "left" : "right") : (dy < 0 ? "up" : "down");
+  /* ---------------------------------------------------------------- оценка смахиванием и отмена */
+  /* ← снова, ↓ трудно, → хорошо, ↑ легко. Интервалы на плашке и подсказках считает та же SM.next, что пишет оценку. */
+  const DIRS = [["left", SM.AGAIN, () => S.session.again], ["down", SM.HARD, () => S.session.hard], ["right", SM.GOOD, () => S.session.good], ["up", SM.EASY, () => S.session.easy]];
+  function ratingOpts(c, allowed) {
+    const out = {};
+    for (const [dir, rating, label] of DIRS) if (allowed.includes(rating)) out[dir] = { dir, rating, text: `${label()} · ${fmtInterval(SM.next(c, rating).interval_days)}` };
+    return out;
+  }
+  const H_FRAC = 0.30, V_FRAC = 0.38;   // порог: 30% ширины экрана по горизонтали, 38% высоты карточки по вертикали (вниз «Трудно» случайно не срабатывает)
+  function enableSwipe(box, opts, pick) {
+    let p0 = null, moved = false, armed = false, dir = null;
+    const badge = el("div", { class: "sw-badge" }), edge = el("div", { class: "sw-edge" });
+    box.append(edge, badge);
     box.classList.add("swipe");
-    box.addEventListener("pointerdown", e => { p0 = { x: e.clientX, y: e.clientY }; box.style.transition = "none"; });
+    const thr = d => d === "left" || d === "right" ? Math.max(40, Math.round(window.innerWidth * H_FRAC)) : Math.max(60, Math.round(box.offsetHeight * V_FRAC));
+    // направление — по преобладающей оси; близкая к диагонали траектория направления не имеет
+    const dirOf = (dx, dy) => {
+      const ax = Math.abs(dx), ay = Math.abs(dy);
+      if (Math.max(ax, ay) < 8) return null;
+      if (ax >= ay * 1.3) return dx < 0 ? "left" : "right";
+      if (ay >= ax * 1.3) return dy < 0 ? "up" : "down";
+      return null;
+    };
+    const clear = () => { armed = false; dir = null; box.classList.remove("dragging"); box.removeAttribute("data-dir"); badge.style.opacity = "0"; edge.style.opacity = "0"; };
+    const paint = (dx, dy) => {
+      box.style.transform = `translate(${dx}px,${dy}px) rotate(${Math.max(-12, Math.min(12, dx / 22))}deg)`;
+      dir = dirOf(dx, dy);
+      const o = dir && opts[dir];
+      if (!o) return clear();
+      const prog = Math.min(1, Math.abs(dir === "left" || dir === "right" ? dx : dy) / thr(dir));
+      armed = prog >= 1;
+      box.classList.add("dragging"); box.dataset.dir = o.dir;   // цвет по оценке, а не по стороне
+      badge.textContent = o.text;
+      badge.style.opacity = armed ? "1" : String(0.15 + 0.45 * prog);   // до порога полупрозрачная, после — непрозрачная
+      edge.style.opacity = String(0.25 + 0.75 * prog);
+    };
+    const reset = () => { box.style.transition = "transform .18s"; box.style.transform = ""; clear(); };
+    box.addEventListener("pointerdown", e => {
+      if (e.button > 0 || (e.target.closest && e.target.closest(".spk"))) return;
+      p0 = { x: e.clientX, y: e.clientY }; moved = false;
+      box.style.transition = "none";
+      try { box.setPointerCapture(e.pointerId); } catch {}
+    });
     box.addEventListener("pointermove", e => {
       if (!p0) return;
       const dx = e.clientX - p0.x, dy = e.clientY - p0.y;
-      box.style.transform = `translate(${dx}px,${dy}px) rotate(${dx / 25}deg)`;
-      box.style.borderColor = Math.max(Math.abs(dx), Math.abs(dy)) >= SWIPE_MIN ? `var(--${SWIPE_COLOR[dirOf(dx, dy)]})` : "";
+      if (!moved && Math.hypot(dx, dy) < 6) return;
+      moved = true; paint(dx, dy);
     });
-    const end = e => {
+    box.addEventListener("pointerup", e => {
       if (!p0) return;
-      const dx = e.clientX - p0.x, dy = e.clientY - p0.y;
+      const dx = e.clientX - p0.x, dy = e.clientY - p0.y, was = moved;
       p0 = null;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) >= SWIPE_MIN) pick(dirOf(dx, dy)); else reset();
-    };
-    box.addEventListener("pointerup", end);
+      if (was) paint(dx, dy);
+      if (was && armed && dir && opts[dir]) pick(dir); else reset();   // за порогом — оценка, вернул к центру — отмена
+    });
     box.addEventListener("pointercancel", () => { p0 = null; reset(); });
   }
-  const SWIPE_COLOR = { left: "bad", down: "warn", right: "ok", up: "acc" };
-  const SWIPE_RATING = { left: 1, down: 2, right: 3, up: 4 };
-  const HINTS = {
-    four: [["left", "← " + S.session.again], ["down", "↓ " + S.session.hard], ["right", S.session.good + " →"], ["up", "↑ " + S.session.easy]],
-    two: [["right", S.session.good + " →"], ["up", "↑ " + S.session.easy]],
-    one: [["left", S.session.swipeNext]]
-  };
-  const swipeHint = mode => el("div", { class: "swipe-hint" }, HINTS[mode].map(([d, t]) => el("span", { class: "sw-" + d }, t)));
+
+  /* Тост «Отменить»: оценка применяется на экране сразу, а запись в базу — через 3 с (или сразу при уходе из приложения). */
+  const UNDO_MS = 3000;
+  let hold = null;                                  // { rec, card, requeued, timer }
+  let toastEl = null, toastTimer = null;
+  function showToast(text, onUndo) {
+    if (!toastEl) { toastEl = el("div", { class: "toast", role: "status" }); document.body.append(toastEl); }
+    clearTimeout(toastTimer);
+    toastEl.replaceChildren(el("span", {}, text), ...(onUndo ? [el("button", { type: "button", onclick: onUndo }, S.undo.undo)] : []));
+    toastEl.classList.add("on");
+    if (!onUndo) toastTimer = setTimeout(hideToast, 4000);
+  }
+  function hideToast() { clearTimeout(toastTimer); if (toastEl) toastEl.classList.remove("on"); }
+
+  function commitHold() {
+    const h = hold;
+    if (!h) return Promise.resolve();
+    hold = null; clearTimeout(h.timer); hideToast();
+    return api.review(h.rec).catch(e => showToast(S.undo.failed + e.message));   // review() сохраняет отметку в localStorage синхронно, до сети
+  }
+  function undo() {
+    const h = hold;
+    if (!h) return;
+    hold = null; clearTimeout(h.timer); hideToast();
+    if (h.requeued) {                                // «снова» ставила копию в конец очереди — убрать
+      const i = st.queue.indexOf(h.requeued);
+      if (i >= 0) st.queue.splice(i, 1); else if (st.cur === h.requeued) st.cur = null;
+    } else st.done = Math.max(0, st.done - 1);
+    if (st.cur) st.queue.unshift(st.cur);
+    st.cur = h.card; st.t0 = Date.now();
+    renderCard();
+  }
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") commitHold(); });
+  window.addEventListener("pagehide", () => { commitHold(); });
 
   function renderCard() {
     const c = st.cur, { ex, choice } = exerciseFor(c), { prompt, answer, answerPlain } = sides(c);
     const multi = isMulti(c) ? " multi" : "";
-    const box = el("div", { class: "card" });
+    const box = el("div", { class: "card" + (multi ? " para" : "") });
     let clozeP = null, spk = null;
     // 🔊 в углу карточки: у recognize английское видно сразу; у produce и cloze кнопка появляется вместе с ответом
     const addSpk = text => { if (spk) spk.remove(); spk = spkBtn(text, c); box.classList.add("has-spk"); box.append(spk); };
@@ -179,23 +294,25 @@
       if (!canSpeak(c)) return;
       const t = ex === "cloze" && clozeP ? clozeP.before + clozeP.target + clozeP.after : M.strip(c.text);
       if (c.direction === "produce" || ex === "cloze") addSpk(t);
-      if (ls.get("lingo.auto", "1") === "1") speak(t, c);
+      if (autoOn()) speak(t, c, spk);
     };
     if (canSpeak(c) && c.direction === "recognize" && ex !== "cloze") addSpk(M.strip(c.text));
     const actions = el("div", { class: "row" });
-    const show = () => mount(header(), box, actions, footer());
+    const show = () => mount(header(), box, actions);
 
-    const rateRow = (allowEasy, answerText) => {
-      actions.className = "row";
-      actions.replaceChildren(swipeHint(allowEasy ? "four" : "one"));
-      enableSwipe(box, d => finish(ex, allowEasy ? SWIPE_RATING[d] : 1, answerText));
+    // Включает оценку смахиванием: подсказки по сторонам (первые 3 сессии) и плашка при перетаскивании.
+    const arm = (allowed, answerText) => {
+      const opts = ratingOpts(c, allowed);
+      // после неверного ответа оценка одна — «снова»; смахнуть можно в любую сторону, подсказка и цвет — у левой
+      if (allowed.length === 1) for (const [d] of DIRS) if (!opts[d]) opts[d] = opts.left;
+      if (showHints()) for (const d in opts) if (opts[d] !== opts.left || d === "left") box.append(el("span", { class: "hint h-" + d }, opts[d].text));
+      enableSwipe(box, opts, d => finish(ex, opts[d].rating, answerText));
     };
     const verdict = (ok, text, input) => {
       box.append(el("div", { class: "msg " + (ok ? "ok" : "bad") }, ok ? S.session.correct : S.session.wrong + answerPlain),
         ...details(c, true));
-      actions.className = "row";
-      actions.replaceChildren(swipeHint(ok ? "two" : "one"));
-      enableSwipe(box, d => finish(ex, ok ? Math.max(3, SWIPE_RATING[d]) : 1, text));
+      actions.replaceChildren();
+      arm(ok ? [SM.GOOD, SM.EASY] : [SM.AGAIN], text);
       if (input) input.disabled = true;
       afterAnswer();
     };
@@ -203,12 +320,14 @@
     if (ex === "flip") {
       // Флип: касание карточки показывает ответ, отдельной кнопки нет.
       box.classList.add("tap");
-      actions.replaceChildren(el("div", { class: "swipe-hint dim" }, S.session.tapHint));
+      actions.replaceChildren(...[showHints() && el("div", { class: "swipe-hint dim" }, S.session.tapHint)].filter(Boolean));
       const prompt_el = el("div", { class: "prompt" + multi }, prompt);
       box.append(prompt_el, ...details(c, false));
       box.addEventListener("click", () => {
         if (!box.classList.contains("tap")) return;
         box.classList.remove("tap");
+        box.classList.add("flipped");
+        actions.replaceChildren();
         const ltLines = c.text.split("\n"), ruLines = M.strip(c.translation).split("\n");
         if (multi && c.direction === "recognize" && ltLines.length === ruLines.length) {
           // парадигма: под каждой литовской формой — её перевод (мельче, другим цветом)
@@ -216,9 +335,10 @@
           prompt_el.replaceChildren(...pairs);
           box.append(...details(c, true));
         } else {
-          box.append(el("hr", { style: "width:100%;border:0;border-top:1px solid var(--line)" }), el("div", { class: "answer" + multi }, answer), ...details(c, true));
+          prompt_el.classList.add("q-dim");          // вопрос уходит на второй план, ответ крупный
+          box.append(el("div", { class: "sep" }), el("div", { class: "answer" + multi }, answer), ...details(c, true));
         }
-        rateRow(true, null);
+        arm([SM.AGAIN, SM.HARD, SM.GOOD, SM.EASY], null);
         afterAnswer();
       });
     } else if (ex === "typed") {
@@ -247,7 +367,7 @@
       const check = () => verdict(A.checkAnswer(input.value, targets), input.value, input);
       input.addEventListener("keydown", e => { if (e.key === "Enter") check(); });
       box.append(
-        el("div", { class: "prompt", style: "font-size:22px" }, p.before, el("span", { class: "gap" }, " "), p.after),
+        el("div", { class: "prompt", style: "font-size:22px" }, p.before, el("span", { class: "gap" }, " "), p.after),
         el("div", { class: "note" }, c.translation), input, ...details(c, false));
       actions.replaceChildren(el("button", { class: "btn", onclick: check }, S.session.check),
         el("button", { class: "btn sec", onclick: () => verdict(false, "", input) }, S.session.show));
@@ -257,22 +377,23 @@
     show();
   }
 
-  async function finish(exercise, rating, answerText) {
+  /* Оценка применяется локально сразу (следующая карточка), запись — по таймеру/уходу из приложения; «Отменить» возвращает карточку.
+     Выбран отложенный коммит, а не откат на сервере: журнал reviews «только insert», а apply_review двигает состояние карточки —
+     откатывать пришлось бы через новую функцию в базе; отложенная запись ничего в базе не меняет. */
+  function finish(exercise, rating, answerText) {
     const c = st.cur, n = SM.next(c, rating);
     const rec = {
       id: crypto.randomUUID(), card_id: c.card_id, reviewed_at: new Date().toISOString(), exercise, rating,
       answer: answerText || null, duration_ms: Date.now() - st.t0, ...n
     };
+    commitHold();                                                   // предыдущая оценка записывается сразу, тост относится только к последней
+    let requeued = null;
+    if (rating === SM.AGAIN) { requeued = { ...c, ...n, is_new: false, _ex: null }; st.queue.push(requeued); }   // повтор в этой же сессии (в памяти)
+    else st.done += 1;
+    hold = { rec, card: c, requeued, timer: setTimeout(commitHold, UNDO_MS) };
+    const label = DIRS.find(d => d[1] === rating)[2]();
+    showToast(`${S.undo.saved}${label} · ${fmtInterval(n.interval_days)}`, undo);
     st.cur = null;
-    if (rating === SM.AGAIN) st.queue.push({ ...c, ...n, is_new: false, _ex: null });   // повтор в этой же сессии (в памяти)
-    mount(el("div", { class: "center" }, S.session.loading));
-    try {
-      const r = await api.review(rec);
-      if (!r.sent) { /* офлайн: в очереди на телефоне */ }
-    } catch (e) {
-      mount(el("div", { class: "msg bad" }, e.message), el("button", { class: "btn", onclick: () => next() }, S.session.next));
-      return;
-    }
     next();
   }
 

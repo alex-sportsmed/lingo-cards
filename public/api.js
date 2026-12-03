@@ -77,25 +77,32 @@
         p_state: r.state, p_interval_days: r.interval_days, p_ease: r.ease, p_reps: r.reps, p_lapses: r.lapses
       });
     },
-    async review(r) {
+    /* Отметка надёжна при закрытии приложения: сначала синхронно в localStorage, потом в базу; из очереди уходит только после успеха.
+       Отправки идут по цепочке, чтобы две отметки одной карточки (повтор «снова») не обогнали друг друга. Повторная отправка безвредна: apply_review идемпотентна. */
+    _drop(id) { api._savePending(api.pending().filter(x => x.id !== id)); },
+    async _send(r) {
       try {
         const res = await api._call(r);
         if (res.error) throw Object.assign(new Error(res.error.message), { server: true });
+        api._drop(r.id);
         return { sent: true };
       } catch (e) {
-        if (e.server) throw e;                       // ошибка данных — не копим
-        api._savePending([...api.pending(), r]);     // нет связи — отправим позже
-        return { sent: false };
+        if (e.server) { if (/rating|card/.test(e.message)) api._drop(r.id); throw e; }   // битые данные — не копим; прочее (например, истёк вход) остаётся и уйдёт позже
+        return { sent: false };                         // нет связи — остаётся в очереди, уйдёт при следующей загрузке
       }
     },
+    _chain: Promise.resolve(),
+    review(r) {
+      api._savePending([...api.pending(), r]);
+      const p = api._chain.then(() => api._send(r));
+      api._chain = p.catch(() => {});
+      return p;
+    },
     async flush() {
-      const left = [];
       for (const r of api.pending()) {
-        try { const res = await api._call(r); if (res.error && !/rating|card/.test(res.error.message)) left.push(r); }
-        catch { left.push(r); }
+        try { await api._send(r); } catch { /* осталась в очереди или отброшена как битая */ }
       }
-      api._savePending(left);
-      return left.length;
+      return api.pending().length;
     }
   };
   window.api = api;
