@@ -35,6 +35,31 @@
       el("div", { class: "row" }, email, pass, go), msg);
   }
 
+
+  /* ---------------------------------------------------------------- произношение (встроенный синтез iPhone, только English) */
+  const ls = { get(k, d) { try { return localStorage.getItem(k) || d; } catch { return d; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+  const hasTTS = () => typeof window.speechSynthesis !== "undefined" && typeof window.SpeechSynthesisUtterance !== "undefined";
+  const canSpeak = c => c.lang === "en" && hasTTS();
+  function pickVoice(accent) {
+    const norm = l => (l || "").replace("_", "-").toLowerCase();
+    const vs = (speechSynthesis.getVoices() || []).filter(v => norm(v.lang) === accent.toLowerCase());
+    const rank = v => (/premium/i.test(v.name) ? 0 : /enhanced|improved/i.test(v.name) ? 1 : 2) * 2 + (v.localService ? 0 : 1);
+    return vs.sort((a, b) => rank(a) - rank(b))[0] || null;
+  }
+  function speak(text) {
+    const t = (text || "").replace(/\s+/g, " ").trim();
+    if (!t || !hasTTS()) return;
+    const accent = ls.get("lingo.accent", "en-GB");
+    const u = new SpeechSynthesisUtterance(t);
+    u.lang = accent; u.rate = 0.9;
+    const v = pickVoice(accent); if (v) u.voice = v;
+    speechSynthesis.cancel();
+    speechSynthesis.speak(u);
+  }
+  const spkBtn = text => el("button", { class: "spk", type: "button", "aria-label": S.sound.play, onclick: e => { e.stopPropagation(); speak(text); } }, "🔊");
+  const accText = () => `${S.sound.accent}: ${ls.get("lingo.accent", "en-GB") === "en-GB" ? "GB" : "US"}`;
+  const autoText = () => `${S.sound.auto}: ${ls.get("lingo.auto", "1") === "1" ? S.sound.on : S.sound.off}`;
+
   /* ---------------------------------------------------------------- сессия практики */
   // Последний выбранный язык запоминается на устройстве; по умолчанию (и если там старое «Все») — English.
   const savedLang = (() => { try { const v = localStorage.getItem("lingo.lang"); return v === "lt" ? "lt" : "en"; } catch { return "en"; } })();
@@ -60,8 +85,11 @@
       pend ? el("span", { class: "counter" }, S.session.pending + pend) : null);
   }
   function footer() {
+    const acc = el("a", { href: "#", onclick: e => { e.preventDefault(); ls.set("lingo.accent", ls.get("lingo.accent", "en-GB") === "en-GB" ? "en-US" : "en-GB"); acc.textContent = accText(); } }, accText());
+    const auto = el("a", { href: "#", onclick: e => { e.preventDefault(); ls.set("lingo.auto", ls.get("lingo.auto", "1") === "1" ? "0" : "1"); auto.textContent = autoText(); } }, autoText());
     return el("div", { class: "bar foot" },
       el("a", { href: "/admin.html" }, S.nav.admin),
+      hasTTS() && acc, hasTTS() && auto,
       el("a", { href: "#", onclick: async e => { e.preventDefault(); await api.signOut(); boot(); } }, S.nav.logout));
   }
 
@@ -104,6 +132,16 @@
     const c = st.cur, { ex, choice } = exerciseFor(c), { prompt, answer, answerPlain } = sides(c);
     const multi = isMulti(c) ? " multi" : "";
     const box = el("div", { class: "card" });
+    let clozeP = null, spk = null;
+    // 🔊 в углу карточки: у recognize английское видно сразу; у produce и cloze кнопка появляется вместе с ответом
+    const addSpk = text => { if (spk) spk.remove(); spk = spkBtn(text); box.classList.add("has-spk"); box.append(spk); };
+    const afterAnswer = () => {
+      if (!canSpeak(c)) return;
+      const t = ex === "cloze" && clozeP ? clozeP.before + clozeP.target + clozeP.after : M.strip(c.text);
+      if (c.direction === "produce" || ex === "cloze") addSpk(t);
+      if (ls.get("lingo.auto", "1") === "1") speak(t);
+    };
+    if (canSpeak(c) && c.direction === "recognize" && ex !== "cloze") addSpk(M.strip(c.text));
     const actions = el("div", { class: "row" });
     const show = () => mount(header(), box, actions, footer());
 
@@ -122,6 +160,7 @@
            el("button", { class: "btn easy", onclick: () => finish(ex, 4, text) }, S.session.easy)]
         : [el("button", { class: "btn again", onclick: () => finish(ex, 1, text) }, S.session.next)]));
       if (input) input.disabled = true;
+      afterAnswer();
     };
 
     if (ex === "flip") {
@@ -142,6 +181,7 @@
           box.append(el("hr", { style: "width:100%;border:0;border-top:1px solid var(--line)" }), el("div", { class: "answer" + multi }, answer), ...details(c, true));
         }
         rateRow(true, null);
+        afterAnswer();
       });
     } else if (ex === "typed") {
       const input = el("input", { autocomplete: "off", autocapitalize: "off", autocorrect: "off", spellcheck: "false", placeholder: S.session.yourAnswer });
@@ -174,7 +214,7 @@
       actions.replaceChildren(el("button", { class: "btn", onclick: check }, S.session.check),
         el("button", { class: "btn sec", onclick: () => verdict(false, "", input) }, S.session.show));
       setTimeout(() => input.focus(), 50);
-      c._clozeAnswer = p.target;
+      c._clozeAnswer = p.target; clozeP = p;
     }
     show();
   }

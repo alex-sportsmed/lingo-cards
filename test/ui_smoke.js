@@ -117,4 +117,38 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   w4.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
   await tick(); await tick();
   ok(w4.document.querySelectorAll(".prompt span.hl1").length === 2 && !w4.document.querySelector("input"), "без поля one_way (до миграции): многострочный текст — флип с подсветкой");
+
+  // Произношение: мок speechSynthesis. recognize-en: кнопка 🔊 на лице; produce: после ответа; lt: нигде; автозвук и акцент.
+  const spoken = [];
+  const mkTTS = (queue, store) => {
+    const w = mk(`<main id="app"></main>`, ["core/markup.js", "core/normalize.js", "core/sm2.js", "core/answers.js"], { ...api, queue: async () => queue });
+    w.SpeechSynthesisUtterance = function (t) { this.text = t; };
+    w.speechSynthesis = { getVoices: () => [{ name: "Daniel", lang: "en-GB", localService: true }, { name: "Daniel (Premium)", lang: "en-GB", localService: true }, { name: "Samantha", lang: "en-US", localService: true }], speak: u => spoken.push([u.text, u.lang, u.voice && u.voice.name]), cancel() {} };
+    for (const [k, v] of Object.entries(store || {})) w.localStorage.setItem(k, v);
+    w.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
+    return w;
+  };
+  const recT = { ...items[3], examples: [] };   // give up, recognize, en → флип/ввод/выбор
+  let wt5 = mkTTS([items[1]]);   // produce dog
+  await tick(); await tick();
+  const dt5 = wt5.document;
+  ok(!dt5.querySelector(".spk"), "produce: до ответа кнопки 🔊 нет (английское скрыто)");
+  const flipOrType = () => dt5.querySelector(".card.tap") ? "flip" : "typed";
+  if (flipOrType() === "flip") dt5.querySelector(".card").click(); else { dt5.querySelector("input").value = "dog"; [...dt5.querySelectorAll("button")].find(b => b.textContent === "Проверить").click(); }
+  await tick();
+  ok(!!dt5.querySelector(".spk"), "produce: после ответа появилась кнопка 🔊");
+  ok(spoken.length === 1 && spoken[0][0] === "dog" && spoken[0][1] === "en-GB" && spoken[0][2] === "Daniel (Premium)", "автозвук: произнесено dog, en-GB, выбран Premium-голос (" + JSON.stringify(spoken[0]) + ")");
+  dt5.querySelector(".spk").click();
+  ok(spoken.length === 2, "кнопка 🔊 произносит повторно");
+  const wt6 = mkTTS([items[2]]);   // lt
+  await tick(); await tick();
+  ok(!wt6.document.querySelector(".spk"), "литовский: кнопки 🔊 нет");
+  spoken.length = 0;
+  const wt7 = mkTTS([{ ...items[1], direction: "recognize", text: "dog" }], { "lingo.accent": "en-US", "lingo.auto": "0" });
+  await tick(); await tick();
+  ok(!!wt7.document.querySelector(".spk"), "recognize-en: кнопка 🔊 есть сразу");
+  wt7.document.querySelector(".spk").click();
+  ok(spoken.length === 1 && spoken[0][1] === "en-US" && spoken[0][2] === "Samantha", "акцент en-US из настроек, голос Samantha");
+  const f = [...wt7.document.querySelectorAll(".foot a")].map(a => a.textContent);
+  ok(f.includes("Акцент: US") && f.includes("Автозвук: нет"), "в подвале видны настройки звука (" + f.join("|") + ")");
 })().catch(e => { console.error("ОШИБКА", e); process.exit(1); });
