@@ -12,6 +12,14 @@ function mk(html, scripts, api) {
   w.api = api;
   return w;
 }
+// Смахивание карточки: dir = left|down|right|up (оценка 1|2|3|4)
+function swipe(win, dir) {
+  const card = win.document.querySelector(".card.swipe");
+  if (!card) throw new Error("карточка не в режиме смахивания");
+  const d = { left: [-120, 0], right: [120, 0], up: [0, -120], down: [0, 120] }[dir];
+  const ev = (t, x, y) => { const e = new win.Event(t, { bubbles: true }); e.clientX = x; e.clientY = y; card.dispatchEvent(e); };
+  ev("pointerdown", 100, 100); ev("pointermove", 100 + d[0] / 2, 100 + d[1] / 2); ev("pointerup", 100 + d[0], 100 + d[1]);
+}
 const tick = () => new Promise(r => setTimeout(r, 20));
 const items = [
   { card_id: "c1", item_id: "i1", direction: "recognize", state: "new", interval_days: 0, ease: 2.5, reps: 0, lapses: 0, is_new: true, lang: "en", kind: "word", subtype: null, text: "cat", translation: "кошка", examples: ["The [[cat]] sleeps."], accepted_answers: [], mnemonic: "кот", note: null },
@@ -43,9 +51,9 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
     if (opts.length) kind = "choice"; else if (input) kind = app.querySelector(".gap") ? "cloze" : "typed";
     seen.add(kind);
     const click = t => [...app.querySelectorAll("button")].find(b => b.textContent === t).click();
-    if (kind === "flip") { app.querySelector(".card").click(); await tick(); chk(); [...w.document.querySelectorAll("button.good")][0].click(); }
-    else if (kind === "choice") { opts[0].click(); await tick(); chk(); const b = w.document.querySelector("button.good, button.again"); b.click(); }
-    else { const ru = {"собака":"dog","бросить":"give up","кошка":"cat"}; const key = app.querySelector(".note") ? app.querySelector(".note").textContent : app.querySelector(".prompt").textContent; input.value = ru[key] || "zzz"; click("Проверить"); await tick(); chk(); const g = w.document.querySelector("button.good"); (g || w.document.querySelector("button.again")).click(); }
+    if (kind === "flip") { app.querySelector(".card").click(); await tick(); chk(); swipe(w, "right"); }
+    else if (kind === "choice") { opts[0].click(); await tick(); chk(); swipe(w, "right"); }
+    else { const ru = {"собака":"dog","бросить":"give up","кошка":"cat"}; const key = app.querySelector(".note") ? app.querySelector(".note").textContent : app.querySelector(".prompt").textContent; input.value = ru[key] || "zzz"; click("Проверить"); await tick(); chk(); swipe(w, w.document.querySelector(".msg.ok") ? "right" : "left"); }
     await tick(); const t2 = w.document.getElementById('app').textContent; await tick();
   }
   console.log("упражнения увидены:", [...seen].join(","));
@@ -101,14 +109,14 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   const order = [...A3().querySelector(".card").children].map(x => x.className.split(" ")[0]).filter(c => ["note", "mn"].includes(c));
   ok(order.join(",").endsWith("note,mn"), "порядок после форм: заметка, мнемоника (" + order.join(",") + ")");
   ok(!junk(), "оборот без мусора");
-  w3.document.querySelector("button.good").click(); await tick(); await tick();
+  swipe(w3, "right"); await tick(); await tick();
   ok(sent3.length === 1 && sent3[0].card_id === "p1" && sent3[0].exercise === "flip" && sent3[0].rating === 3, "отметка flip:3 отправлена");
   // вторая — en с разметкой и HTML-подобным текстом: флип, никаких тегов в DOM
   prompt = A3().querySelector(".prompt");
   ok(prompt && prompt.querySelector("span.hl1") && !A3().querySelector("b") && prompt.textContent === "big <b>cat</b>", "HTML из данных не интерпретируется (textContent)");
   ok(!A3().querySelector("input") && !A3().querySelector("button.opt"), "en-карточка с разметкой — только флип");
   A3().querySelector(".card").click(); await tick();
-  w3.document.querySelector("button.good").click(); await tick(); await tick();
+  swipe(w3, "right"); await tick(); await tick();
   ok(A3().textContent.includes("На сегодня всё") && sent3.length === 2, "очередь закончилась, обратных карточек не появилось");
 
   // Старый ответ базы (до миграции, без поля one_way): многострочный текст всё равно идёт как парадигма.

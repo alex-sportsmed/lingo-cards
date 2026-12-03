@@ -60,3 +60,8 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);bor
 .spk{position:absolute;top:10px;right:10px;background:transparent;border:1px solid var(--line);border-radius:10px;padding:4px 10px;font-size:18px;line-height:1;color:inherit;cursor:pointer}
 .card.has-spk .prompt{padding-right:46px}
 .spk.nofile{opacity:.35}
+
+.card.swipe{touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+.swipe-hint{display:flex;justify-content:space-between;gap:8px;font-size:14px;color:var(--mut)}
+.swipe-hint .sw-left{color:var(--bad)} .swipe-hint .sw-down{color:var(--warn)} .swipe-hint .sw-right{color:var(--ok)} .swipe-hint .sw-up{color:var(--acc)}
+.swipe-hint:has(.sw-left:only-child){justify-content:center}

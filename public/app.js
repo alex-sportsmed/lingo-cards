@@ -132,6 +132,38 @@
     return (isMulti(c) ? [note, mn, ex] : [mn, ex, note]).flat().filter(Boolean);   // без null/false: native append превращает их в текст
   }
 
+  /* Оценка смахиванием: влево — снова, вниз — трудно, вправо — хорошо, вверх — легко. Карточка едет за пальцем. */
+  const SWIPE_MIN = 70;
+  function enableSwipe(box, pick) {
+    let p0 = null;
+    const reset = () => { box.style.transition = "transform .18s"; box.style.transform = ""; box.style.borderColor = ""; };
+    const dirOf = (dx, dy) => Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? "left" : "right") : (dy < 0 ? "up" : "down");
+    box.classList.add("swipe");
+    box.addEventListener("pointerdown", e => { p0 = { x: e.clientX, y: e.clientY }; box.style.transition = "none"; });
+    box.addEventListener("pointermove", e => {
+      if (!p0) return;
+      const dx = e.clientX - p0.x, dy = e.clientY - p0.y;
+      box.style.transform = `translate(${dx}px,${dy}px) rotate(${dx / 25}deg)`;
+      box.style.borderColor = Math.max(Math.abs(dx), Math.abs(dy)) >= SWIPE_MIN ? `var(--${SWIPE_COLOR[dirOf(dx, dy)]})` : "";
+    });
+    const end = e => {
+      if (!p0) return;
+      const dx = e.clientX - p0.x, dy = e.clientY - p0.y;
+      p0 = null;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) >= SWIPE_MIN) pick(dirOf(dx, dy)); else reset();
+    };
+    box.addEventListener("pointerup", end);
+    box.addEventListener("pointercancel", () => { p0 = null; reset(); });
+  }
+  const SWIPE_COLOR = { left: "bad", down: "warn", right: "ok", up: "acc" };
+  const SWIPE_RATING = { left: 1, down: 2, right: 3, up: 4 };
+  const HINTS = {
+    four: [["left", "← " + S.session.again], ["down", "↓ " + S.session.hard], ["right", S.session.good + " →"], ["up", "↑ " + S.session.easy]],
+    two: [["right", S.session.good + " →"], ["up", "↑ " + S.session.easy]],
+    one: [["left", S.session.swipeNext]]
+  };
+  const swipeHint = mode => el("div", { class: "swipe-hint" }, HINTS[mode].map(([d, t]) => el("span", { class: "sw-" + d }, t)));
+
   function renderCard() {
     const c = st.cur, { ex, choice } = exerciseFor(c), { prompt, answer, answerPlain } = sides(c);
     const multi = isMulti(c) ? " multi" : "";
@@ -150,19 +182,16 @@
     const show = () => mount(header(), box, actions, footer());
 
     const rateRow = (allowEasy, answerText) => {
-      actions.className = allowEasy ? "row four" : "row";
-      actions.replaceChildren(...(allowEasy
-        ? [["again", 1, S.session.again], ["hard", 2, S.session.hard], ["good", 3, S.session.good], ["easy", 4, S.session.easy]]
-        : [["again", 1, S.session.next]]).map(([cls, r, t]) => el("button", { class: "btn " + cls, onclick: () => finish(ex, r, answerText) }, t)));
+      actions.className = "row";
+      actions.replaceChildren(swipeHint(allowEasy ? "four" : "one"));
+      enableSwipe(box, d => finish(ex, allowEasy ? SWIPE_RATING[d] : 1, answerText));
     };
     const verdict = (ok, text, input) => {
       box.append(el("div", { class: "msg " + (ok ? "ok" : "bad") }, ok ? S.session.correct : S.session.wrong + answerPlain),
         ...details(c, true));
       actions.className = "row";
-      actions.replaceChildren(...(ok
-        ? [el("button", { class: "btn good", onclick: () => finish(ex, 3, text) }, S.session.good),
-           el("button", { class: "btn easy", onclick: () => finish(ex, 4, text) }, S.session.easy)]
-        : [el("button", { class: "btn again", onclick: () => finish(ex, 1, text) }, S.session.next)]));
+      actions.replaceChildren(swipeHint(ok ? "two" : "one"));
+      enableSwipe(box, d => finish(ex, ok ? Math.max(3, SWIPE_RATING[d]) : 1, text));
       if (input) input.disabled = true;
       afterAnswer();
     };
