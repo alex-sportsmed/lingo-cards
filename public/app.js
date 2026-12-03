@@ -36,8 +36,8 @@
   }
 
   /* ---------------------------------------------------------------- сессия практики */
-  // Последний выбранный язык запоминается на устройстве; «Все» хранится как отсутствие значения.
-  const savedLang = (() => { try { const v = localStorage.getItem("lingo.lang"); return v === "en" || v === "lt" ? v : null; } catch { return null; } })();
+  // Последний выбранный язык запоминается на устройстве; по умолчанию (и если там старое «Все») — English.
+  const savedLang = (() => { try { const v = localStorage.getItem("lingo.lang"); return v === "lt" ? "lt" : "en"; } catch { return "en"; } })();
   const st = { lang: savedLang, queue: [], pool: [], turn: 0, cur: null, t0: 0, loaded: false };
 
   async function load() {
@@ -52,8 +52,8 @@
   }
 
   function header() {
-    const seg = el("div", { class: "seg" }, [[null, S.nav.all], ["en", S.nav.en], ["lt", S.nav.lt]].map(([v, t]) =>
-      el("button", { class: st.lang === v ? "on" : "", onclick: () => { st.lang = v; try { v ? localStorage.setItem("lingo.lang", v) : localStorage.removeItem("lingo.lang"); } catch {} load(); } }, t)));
+    const seg = el("div", { class: "seg" }, [["en", S.nav.en], ["lt", S.nav.lt]].map(([v, t]) =>
+      el("button", { class: st.lang === v ? "on" : "", onclick: () => { st.lang = v; try { localStorage.setItem("lingo.lang", v); } catch {} load(); } }, t)));
     const pend = api.pending().length;
     return el("div", { class: "bar" }, seg,
       el("span", { class: "counter" }, `${S.session.left}: ${st.queue.length + (st.cur ? 1 : 0)}`),

@@ -66,8 +66,12 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   console.log("язык восстановлен (lt):", langs[0] === "lt" && seg("Lietuvių").className === "on");
   seg("English").click(); await tick(); await tick();
   console.log("выбор English сохранён:", w2.localStorage.getItem("lingo.lang") === "en" && langs.at(-1) === "en");
-  seg("Все").click(); await tick(); await tick();
-  console.log("«Все» сбрасывает:", w2.localStorage.getItem("lingo.lang") === null && langs.at(-1) === null);
+  console.log("кнопки языков: только English и Lietuvių:", [...w2.document.querySelectorAll(".seg button")].map(b => b.textContent).join() === "English,Lietuvių");
+  const w5 = mk(`<main id="app"></main>`, ["core/markup.js", "core/normalize.js", "core/sm2.js", "core/answers.js"], { ...api, queue: async l => { langs.push(l); return items.map(x => ({ ...x })); } });
+  w5.localStorage.setItem("lingo.lang", "xx");
+  w5.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
+  await tick(); await tick();
+  console.log("по умолчанию English (и старое значение сбрасывается):", langs.at(-1) === "en" && [...w5.document.querySelectorAll(".seg button.on")].map(b => b.textContent).join() === "English");
 
   // Парадигма: one_way-карточка с подсветкой, переносами строк и разметкой в translation.
   const paradigm = { card_id: "p1", item_id: "ip1", direction: "recognize", state: "new", interval_days: 0, ease: 2.5, reps: 0, lapses: 0, is_new: true, lang: "lt", kind: "phrase", subtype: null, text: "važiuoti\nvažiuo{{1:k}}\nvažiuo{{1:kime}}\nvažiuo{{2:kite}}", translation: "ехать\nезжай{{3:!}}\nедемте\nезжайте", examples: [], accepted_answers: [], mnemonic: "вожу-ок", note: "повелительное\nнаклонение", one_way: true };
