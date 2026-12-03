@@ -46,24 +46,27 @@ const files = [];
   ok(plan.errors.length === 0 && plan.toInsert.length === 2, "повторный импорт в пустую базу без ошибок");
 
   tagSel.value = ""; tagSel.dispatchEvent(new w.Event("change")); await tick();
+  const langSel = $("select").find(s => [...s.options].some(o => o.textContent === "Lietuvių"));
+  ok([...langSel.options].map(o => o.value).join(",") === "en,lt", "язык: только en и lt, без «Все языки»");
+  langSel.value = "lt"; langSel.dispatchEvent(new w.Event("change")); await tick();
   const boxes = $("tbody input[type=checkbox]");
-  boxes[2].checked = true; boxes[2].dispatchEvent(new w.Event("change")); await tick();
+  boxes[0].checked = true; boxes[0].dispatchEvent(new w.Event("change")); await tick();
   ok(btn("Экспорт выбранных").textContent === "Экспорт выбранных (1)", "выбор строки меняет кнопку");
   btn("Экспорт выбранных").click(); await tick();
   f = await text();
   const r2 = parse(f.csv);
   ok(r2.length === 1 && r2[0].text === "Labas rytas" && r2[0].note === 'говорят "до обеда"', "выгружена только выбранная строка, кавычки целы");
-  ok(f.name.startsWith("lingo-set-"), "имя без фильтров: " + f.name);
+  ok(f.name.startsWith("lingo-lt-"), "имя по языку: " + f.name);
 
   // список: многострочный text → «строка1 / строка2 …» без разметки
   const cells = $("tbody tr").map(tr => tr.children[1].textContent);
-  ok(cells[3] === "važiuoti / važiuok / važiuokime / važiuokite", "список: многострочный text в одну строку без разметки: " + cells[3]);
-  ok($("tbody tr")[3].children[2].textContent === "ехать / езжай / едемте / езжайте", "список: перевод тоже в одну строку");
+  ok(cells[1] === "važiuoti / važiuok / važiuokime / važiuokite", "список: многострочный text в одну строку без разметки: " + cells[1]);
+  ok($("tbody tr")[1].children[2].textContent === "ехать / езжай / едемте / езжайте", "список: перевод тоже в одну строку");
 
   // выгрузка парадигмы читается импортом обратно с one_way, переносами и разметкой
   const dsel = $("tbody input[type=checkbox]"); dsel.forEach(b => { b.checked = false; b.dispatchEvent(new w.Event("change")); });
   await tick();
-  const b4 = $("tbody input[type=checkbox]")[3]; b4.checked = true; b4.dispatchEvent(new w.Event("change")); await tick();
+  const b4 = $("tbody input[type=checkbox]")[1]; b4.checked = true; b4.dispatchEvent(new w.Event("change")); await tick();
   btn("Экспорт выбранных").click(); await tick();
   f = await text();
   ok(/^lang,.*,tags,one_way\n/.test(f.csv) && /,yes\n$/.test(f.csv), "CSV: столбец one_way, yes у парадигмы");
@@ -71,7 +74,7 @@ const files = [];
   ok(it4.one_way === true && it4.text === items[3].text && it4.translation === items[3].translation && it4.note === "повелит.\nнаклонение", "парадигма: one_way, переносы и разметка переживают экспорт → импорт");
 
   // диалог правки: textarea, флажок, живой предпросмотр с цветами
-  $("tbody tr")[3].click(); await tick();
+  $("tbody tr")[1].click(); await tick();
   const dlg = w.document.querySelector("dialog");
   const tas = [...dlg.querySelectorAll("textarea")];
   ok(tas[0].rows === 4 && tas[1].rows === 4 && tas[0].value === items[3].text && tas[1].value === items[3].translation, "text и translation — textarea rows=4 с переносами");
@@ -89,6 +92,7 @@ const files = [];
   ok(sv && sv.patch.one_way === true && sv.patch.translation === "ехать\nезжай!" && sv.patch.text === "važiuoti\nvažiuo{{1:k}}", "сохранение: one_way=true, разметка вырезана из перевода");
 
   // обычная единица: one_way в запрос не попадает вовсе
+  langSel.value = "en"; langSel.dispatchEvent(new w.Event("change")); await tick();
   $("tbody tr")[0].click(); await tick();
   const dlg2 = w.document.querySelector("dialog");
   [...dlg2.querySelectorAll("button")].find(b => b.textContent === "Сохранить").click(); await tick(); await tick();
@@ -99,7 +103,8 @@ const files = [];
   const deleted = []; let answer = false, asked = "";
   w.api.deleteItems = async ids => { deleted.push(...ids); };
   w.confirm = m => { asked = m; return answer; };
-  $("tbody tr")[2].click(); await tick();
+  langSel.value = "lt"; langSel.dispatchEvent(new w.Event("change")); await tick();
+  $("tbody tr")[0].click(); await tick();
   const del = () => [...w.document.querySelectorAll("dialog button")].find(b => b.textContent.startsWith("Удалить"));
   del().click(); await tick();
   ok(deleted.length === 0 && /навсегда/.test(asked) && /Labas rytas/.test(asked) && w.document.querySelector("dialog"), "отказ в подтверждении: ничего не удалено, диалог открыт");
@@ -108,6 +113,7 @@ const files = [];
   // массовое удаление выбранных
   $("tbody input[type=checkbox]").forEach(b => { b.checked = false; b.dispatchEvent(new w.Event("change")); }); await tick();
   ok(btn("Удалить выбранные").disabled, "«Удалить выбранные» неактивна без выбора");
+  langSel.value = "en"; langSel.dispatchEvent(new w.Event("change")); await tick();
   const bx = $("tbody input[type=checkbox]"); bx[0].checked = true; bx[0].dispatchEvent(new w.Event("change")); await tick();
   btn("Удалить выбранные").click(); await tick(); await tick();
   ok(deleted.join() === "c,a", "массовое удаление выбранных после подтверждения");

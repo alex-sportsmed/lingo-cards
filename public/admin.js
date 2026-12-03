@@ -17,7 +17,7 @@
   const msg = (cls, text) => el("div", { class: "msg " + cls }, text);
   const DAY = 86400000;
 
-  const state = { tab: "items", items: [], settings: null, filters: { lang: "", status: "", kind: "", tag: "", q: "", hard: false, nomn: false }, selected: new Set() };
+  const state = { tab: "items", items: [], settings: null, filters: { lang: "en", status: "", kind: "", tag: "", q: "", hard: false, nomn: false }, selected: new Set() };
 
   async function reload() {
     [state.items, state.settings] = await Promise.all([api.items(), api.settings()]);
@@ -65,7 +65,7 @@
     const selIds = [...state.selected].filter(id => state.items.some(i => i.id === id));
     return el("div", {},
       el("div", { class: "filters" },
-        sel([["", "Все языки"], ["en", "English"], ["lt", "Lietuvių"]], f.lang, v => { f.lang = v; render(); }),
+        sel([["en", "English"], ["lt", "Lietuvių"]], f.lang, v => { f.lang = v; render(); }),
         sel([["", "Любой статус"], ["active", "Активные"], ["draft", "Черновики"], ["archived", "Архив"]], f.status, v => { f.status = v; render(); }),
         sel([["", "Любой вид"], ["word", "Слова"], ["phrase", "Фразы"], ["expression", "Выражения"]], f.kind, v => { f.kind = v; render(); }),
         sel([["", "Любой тег"], ...allTags().map(t => [t, t])], f.tag, v => { f.tag = v; render(); }),
