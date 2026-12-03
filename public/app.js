@@ -132,11 +132,20 @@
       // Флип: касание карточки показывает ответ, отдельной кнопки нет.
       const hint = el("div", { class: "note hint" }, S.session.flipHint);
       box.classList.add("tap");
-      box.append(tagline(c), el("div", { class: "prompt" + multi }, prompt), ...details(c, false), hint);
+      const prompt_el = el("div", { class: "prompt" + multi }, prompt);
+      box.append(tagline(c), prompt_el, ...details(c, false), hint);
       box.addEventListener("click", () => {
         if (!box.classList.contains("tap")) return;
         box.classList.remove("tap"); hint.remove();
-        box.append(el("hr", { style: "width:100%;border:0;border-top:1px solid var(--line)" }), el("div", { class: "answer" + multi }, answer), ...details(c, true));
+        const ltLines = c.text.split("\n"), ruLines = M.strip(c.translation).split("\n");
+        if (multi && c.direction === "recognize" && ltLines.length === ruLines.length) {
+          // парадигма: под каждой литовской формой — её перевод (мельче, другим цветом)
+          const pairs = ltLines.map((l, i) => el("div", { class: "pl" }, el("div", { class: "lt" }, M.nodes(l)), el("div", { class: "tr" }, ruLines[i])));
+          prompt_el.replaceChildren(...pairs);
+          box.append(...details(c, true));
+        } else {
+          box.append(el("hr", { style: "width:100%;border:0;border-top:1px solid var(--line)" }), el("div", { class: "answer" + multi }, answer), ...details(c, true));
+        }
         rateRow(true, null);
       });
     } else if (ex === "typed") {

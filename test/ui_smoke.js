@@ -90,12 +90,12 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   ok(!!A3().querySelector(".card.tap"), "карточка ждёт касания");
   const before = A3().querySelectorAll(".prompt").length;
   A3().querySelector(".card").click(); await tick();
-  const ans = A3().querySelector(".answer");
-  ok(ans && ans.textContent === "ехать\nезжай!\nедемте\nезжайте" && !ans.querySelector("span"), "оборот: перевод без разметки и без подсветки");
-  ok(A3().querySelectorAll(".prompt").length === before && A3().querySelectorAll(".answer").length === 1, "обратной карточки нет: одна лицевая и один оборот");
-  const order = [...A3().querySelector(".card").children].map(x => x.className.split(" ")[0]).filter(c => ["answer", "note", "mn"].includes(c));
-  order.splice(0, order.indexOf("answer"));   // мнемоника новой карточки показана и на лице — смотрим только оборот
-  ok(order.join(",") === "answer,note,mn", "порядок на обороте: перевод, заметка, мнемоника (" + order.join(",") + ")");
+  const pls = [...A3().querySelectorAll(".prompt .pl")];
+  ok(pls.length === 4 && pls.map(x => x.querySelector(".lt").textContent + "/" + x.querySelector(".tr").textContent).join("|") === "važiuoti/ехать|važiuok/езжай!|važiuokime/едемте|važiuokite/езжайте", "оборот: под каждой литовской формой её перевод");
+  ok(!pls[1].querySelector(".tr span") && !!pls[2].querySelector(".lt span.hl1"), "подсветка только в литовской строке, в переводе её нет");
+  ok(A3().querySelectorAll(".answer").length === 0 && A3().querySelectorAll(".prompt").length === before, "отдельного блока ответа нет, обратной карточки нет");
+  const order = [...A3().querySelector(".card").children].map(x => x.className.split(" ")[0]).filter(c => ["note", "mn"].includes(c));
+  ok(order.join(",").endsWith("note,mn"), "порядок после форм: заметка, мнемоника (" + order.join(",") + ")");
   ok(!junk(), "оборот без мусора");
   w3.document.querySelector("button.good").click(); await tick(); await tick();
   ok(sent3.length === 1 && sent3[0].card_id === "p1" && sent3[0].exercise === "flip" && sent3[0].rating === 3, "отметка flip:3 отправлена");
