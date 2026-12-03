@@ -213,6 +213,13 @@
     } catch (e) { loginView(e.message); }
   }
 
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+    // Вышла новая версия оболочки: открытая вкладка/PWA перезагружается один раз, чтобы не жить на старом коде.
+    if (navigator.serviceWorker.controller) {
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloaded) { reloaded = true; location.reload(); } });
+    }
+  }
   boot();
 })();

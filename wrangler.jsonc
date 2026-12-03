@@ -2,6 +2,8 @@
   "name": "lingo-cards",
   "main": "worker/index.mjs",
   "compatibility_date": "2026-11-01",
+  // Версия кэша оболочки (public/sw.js) = хэш содержимого public/: новая версия на каждом деплое
+  "build": { "command": "node scripts/stamp_sw.mjs" },
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
