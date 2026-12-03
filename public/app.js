@@ -305,7 +305,6 @@
       const opts = ratingOpts(c, allowed);
       // после неверного ответа оценка одна — «снова»; смахнуть можно в любую сторону, подсказка и цвет — у левой
       if (allowed.length === 1) for (const [d] of DIRS) if (!opts[d]) opts[d] = opts.left;
-      if (showHints()) for (const d in opts) if (opts[d] !== opts.left || d === "left") box.append(el("span", { class: "hint h-" + d }, opts[d].text));
       enableSwipe(box, opts, d => finish(ex, opts[d].rating, answerText));
     };
     const verdict = (ok, text, input) => {

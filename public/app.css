@@ -81,14 +81,6 @@ pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);bor
 .sw-badge{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:var(--swc,transparent);color:#fff;font-weight:600;font-size:17px;padding:8px 16px;border-radius:99px;white-space:nowrap;pointer-events:none;opacity:0}
 .card[data-dir=down] .sw-badge{color:#14100a}
 .card.para .sw-badge{top:12px;transform:translateX(-50%)}      /* у парадигмы плашка у верхнего края — формы не перекрыты */
-.card.dragging .hint{opacity:0}
-/* подсказки по сторонам (первые 3 сессии), некликабельные */
-.hint{position:absolute;font-size:12px;line-height:1;pointer-events:none;user-select:none;-webkit-user-select:none;white-space:nowrap;transition:opacity .1s}
-.hint.h-left{left:7px;top:50%;writing-mode:vertical-rl;transform:translateY(-50%) rotate(180deg);color:var(--bad-t)}
-.hint.h-right{right:7px;top:50%;writing-mode:vertical-rl;transform:translateY(-50%);color:var(--ok-t)}
-.hint.h-up{top:11px;left:50%;transform:translateX(-50%);color:var(--acc-t)}
-.hint.h-down{bottom:11px;left:50%;transform:translateX(-50%);color:var(--warn-t)}
-.card.has-spk .hint.h-up{left:40%}
 /* меню ⚙ и тост */
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.55);display:flex;align-items:flex-end;justify-content:center;z-index:20}
 .sheet .panel{width:100%;max-width:640px;background:var(--card);border-radius:16px 16px 0 0;padding:16px max(16px,env(safe-area-inset-right,0px)) calc(env(safe-area-inset-bottom,0px) + 16px) max(16px,env(safe-area-inset-left,0px));display:grid;gap:8px}

@@ -233,8 +233,7 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   ok(!d.querySelector(".card.swipe"), "до переворота свайпа нет");
   d.querySelector(".card").click(); await tick();
   const exp = { left: SMc.next(rv, 1).interval_days, down: SMc.next(rv, 2).interval_days, right: SMc.next(rv, 3).interval_days, up: SMc.next(rv, 4).interval_days };
-  const hint = x => d.querySelector(".hint.h-" + x).textContent;
-  ok(hint("left") === `Снова · ${exp.left} д` && hint("down") === `Трудно · ${exp.down} д` && hint("right") === `Хорошо · ${exp.right} д` && hint("up") === `Легко · ${exp.up} д`, "подсказки по сторонам с интервалами SM.next (" + ["left","down","right","up"].map(hint).join(" / ") + ")");
+  ok(!d.querySelector(".hint"), "подсказок по краям карточки нет: интервалы видны только на плашке при перетаскивании");
   ok(!!d.querySelector(".mn") && d.querySelector(".mn").textContent === "берд-берёт", "мнемоника на обороте");
   ok(d.querySelector(".prompt").classList.contains("q-dim") && !!d.querySelector(".answer") && !!d.querySelector(".sep") && !d.querySelector("hr"), "оборот: вопрос приглушён, ответ крупный, разделитель .sep");
   ok(!!d.querySelector(".spk svg") && !/🔊|🔇/.test(d.querySelector(".spk").textContent), "иконка звука — SVG-динамик");
@@ -283,11 +282,11 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   const q3 = mkq([rv], [], { "lingo.sessions": "3" });
   await tick(); await tick();
   q3.doc.querySelector(".card").click(); await tick();
-  ok(!q3.doc.querySelector(".hint") && !/Коснись карточки/.test(q3.doc.body.textContent) && q3.w.localStorage.getItem("lingo.sessions") === "4", "4-я сессия: подсказок и «Коснись карточки…» нет");
+  ok(!/Коснись карточки/.test(q3.doc.body.textContent) && q3.w.localStorage.getItem("lingo.sessions") === "4", "4-я сессия: подсказок и «Коснись карточки…» нет");
   const q4 = mkq([rv], [], { "lingo.sessions": "2" });
   await tick(); await tick();
   q4.doc.querySelector(".card").click(); await tick();
-  ok(!!q4.doc.querySelector(".hint.h-right") && q4.w.localStorage.getItem("lingo.sessions") === "3", "3-я сессия: подсказки ещё есть");
+  ok(!q4.doc.querySelector(".hint") && q4.w.localStorage.getItem("lingo.sessions") === "3", "3-я сессия: счётчик сессий 3, краевых подсказок нет");
   // парадигма: плашка у верхнего края (класс para), формы не ломаются
   const q5 = mkq([{ ...paradigm }], []);
   await tick(); await tick();
@@ -301,5 +300,6 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   // большие интервалы — в месяцах с запятой
   const q7 = mkq([{ ...rv, interval_days: 20 }], []);
   await tick(); await tick(); q7.doc.querySelector(".card").click(); await tick();
-  ok(/^Хорошо · 1,7 мес$/.test(q7.doc.querySelector(".hint.h-right").textContent), "формат интервала: 1,7 мес");
+  mv(q7.w, 400, 5, false);
+  ok(/^Хорошо · 1,7 мес$/.test(q7.doc.querySelector(".sw-badge").textContent), "формат интервала на плашке: 1,7 мес");
 })().catch(e => { console.error("ОШИБКА", e); process.exit(1); });
