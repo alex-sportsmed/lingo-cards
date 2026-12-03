@@ -147,10 +147,10 @@ def denied_in_tx(sql):
         s.close()
 
 
-@test("2. единицу нельзя удалить, журнал нельзя менять и удалять")
+@test("2. журнал нельзя менять и удалять, карточки напрямую не удаляются")
 def _():
     out = []
-    for sql in ("delete from public.items", "update public.reviews set rating=1",
+    for sql in ("update public.reviews set rating=1",
                 "delete from public.reviews", "delete from public.cards"):
         ok, d = denied_in_tx(sql)
         out.append(ok)
@@ -383,6 +383,30 @@ def _():
     return o is True and x is False and anon == "отказ" and p is not None, f"{o} {x} {anon} {p}"
 
 
+@test("13. единицу можно удалить: карточки и повторы уходят каскадом; чужую не удалить; аноним не может")
+def _():
+    s = Session(OWNER)
+    keep = add_item(s, text="keep")
+    gone = add_item(s, text="gone")
+    review(s, card_of(s, gone), rating=3)           # recognize + produce + запись в журнале
+    n_before = s.q("select (select count(*) from public.cards where item_id=%s), (select count(*) from public.reviews r join public.cards c on c.id=r.card_id where c.item_id=%s)", (gone, gone))[0]
+    deleted = s.q("delete from public.items where id=%s", (gone,))
+    left = s.q("select (select count(*) from public.items where id=%s), (select count(*) from public.cards where item_id=%s), (select count(*) from public.items where id=%s)", (gone, gone, keep))[0]
+    orphan = s.q("select count(*) from public.reviews where card_id not in (select id from public.cards)")[0][0]
+    s.close()
+    # посторонний вошедший: строка не видна — удаляется 0 строк
+    o = Session(OWNER); victim = add_item(o, text="victim"); o.conn.commit(); o.close()
+    try:
+        st = Session(STRANGER); n = st.q("delete from public.items where id=%s", (victim,)); st.close()
+        anon_ok, anon_d = denied("delete from public.items", None)
+        c = Session(OWNER); still = c.q("select count(*) from public.items where id=%s", (victim,))[0][0]
+        c.q("delete from public.items where id=%s", (victim,)); c.conn.commit(); c.close()
+    except Exception as e:  # noqa: BLE001
+        return False, str(e)
+    return (n_before == (2, 1) and deleted == 1 and left == (0, 0, 1) and orphan == 0 and n == 0 and still == 1 and anon_ok,
+            f"{n_before=} {deleted=} {left=} {orphan=} чужая={n} осталась={still} аноним={anon_ok}")
+
+
 # --------------------------------------------------------------- one_way и разметка подсветки
 
 @test("11. one_way: после «хорошо» produce не создаётся; обычная единица рядом — создаётся")
@@ -492,6 +516,9 @@ def migration_check():
             return False, "в старой схеме уже есть one_way — неверный OLD_REF"
 
         run_sql(OLD_DB, migration)
+        migration3 = (ROOT / "supabase" / "migrations" / "003_delete_items.sql").read_text()
+        run_sql(OLD_DB, migration3)
+        run_sql(OLD_DB, migration3)         # 003 тоже идемпотентна
         with psycopg.connect(f"{BASE} dbname={OLD_DB}", autocommit=True) as c:
             c.execute("select set_config('request.jwt.claim.sub', %s, false)", (OWNER,))
             after = c.execute("select (select count(*) from public.items), (select count(*) from public.cards), (select count(*) from public.reviews)").fetchone()
@@ -529,7 +556,13 @@ def migration_check():
                 "where (n.nspname, p.proname) in (('public','apply_review'),('public','study_queue'),('private','norm')) order by p.proname").fetchall()]
             cols_new = c.execute("select column_name, data_type, is_nullable, column_default from information_schema.columns where table_schema='public' and table_name='items' order by column_name").fetchall()
             priv_new = c.execute("select has_function_privilege('anon', 'public.study_queue(text, timestamptz)', 'execute'), has_function_privilege('authenticated', 'public.study_queue(text, timestamptz)', 'execute')").fetchone()
+        with psycopg.connect(f"{BASE} dbname=lingo", autocommit=True) as c:
+            q = "select has_table_privilege('authenticated','public.items','delete'), has_table_privilege('authenticated','public.reviews','delete'), has_table_privilege('authenticated','public.cards','delete')"
+            del_new = c.execute(q).fetchone()
+        with psycopg.connect(f"{BASE} dbname={OLD_DB}", autocommit=True) as c:
+            del_old = c.execute(q).fetchone()
         problems = []
+        if del_old != (True, False, False) or del_new != (True, False, False): problems.append(f"права delete: миграции {del_old}, схема {del_new}")
         if before != after: problems.append(f"счётчики изменились: {before} → {after}")
         if changed: problems.append(f"изменились данные строк: {changed}")
         if touched != [ids[2]]: problems.append(f"updated_at изменился не только у пересчитанной строки: {touched}")
@@ -550,7 +583,7 @@ def migration_check():
             c.execute(f"drop database if exists {OLD_DB} with (force)")
 
 
-@test("12. миграция 002 поверх старой схемы: данные целы, повторный запуск безопасен, результат = schema.sql")
+@test("12. миграции 002+003 поверх старой схемы: данные целы, повторный запуск безопасен, результат = schema.sql")
 def _():
     return migration_check()
 

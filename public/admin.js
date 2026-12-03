@@ -77,6 +77,7 @@
         el("button", { class: "btn sec", onclick: () => { state.selected.clear(); render(); } }, "Снять выбор"),
         el("button", { class: "btn", disabled: !selIds.length, onclick: () => bulk(selIds, { status: "active" }) }, "Активировать выбранные"),
         el("button", { class: "btn sec", disabled: !selIds.length, onclick: () => bulk(selIds, { status: "archived" }) }, "В архив"),
+        el("button", { class: "btn sec", disabled: !selIds.length, onclick: () => removeItems(selIds) }, "Удалить выбранные…"),
         el("button", { class: "btn sec", disabled: !rows.length && !selIds.length, onclick: () => exportSet(selIds.length ? state.items.filter(i => selIds.includes(i.id)) : rows) },
           selIds.length ? `Экспорт выбранных (${selIds.length})` : `Экспорт показанных (${rows.length})`)),
       el("table", {},
@@ -96,6 +97,18 @@
   function listText(s, max = 80) {
     const t = C.markup.strip(s).split(/\s*\n\s*/).filter(Boolean).join(" / ");
     return t.length > max ? t.slice(0, max - 1) + "…" : t;
+  }
+
+  /* Удаление навсегда: единица, её карточки и вся история повторов. Подтверждение обязательно. */
+  async function removeItems(ids) {
+    const one = ids.length === 1 ? state.items.find(i => i.id === ids[0]) : null;
+    const what = one ? `«${listText(one.text, 40)}»` : `${ids.length} ед.`;
+    if (!confirm(`Удалить ${what} навсегда?\nВместе с карточками и историей повторений. Отменить нельзя (поможет только резервная копия из вкладки «Экспорт»). Если нужно просто убрать из практики — используйте «В архив».`)) return false;
+    try {
+      await api.deleteItems(ids);
+      ids.forEach(id => state.selected.delete(id));
+      await reload(); render(); return true;
+    } catch (e) { alert(/permission|denied|42501/i.test(e.message) ? "Нет права на удаление: запустите миграцию 003_delete_items.sql в SQL Editor. (" + e.message + ")" : e.message); return false; }
   }
 
   async function bulk(ids, patch) {
@@ -135,6 +148,7 @@
       out,
       el("div", { class: "bar", style: "margin-top:12px" },
         el("button", { class: "btn sec", onclick: () => dlg.close() }, "Отмена"),
+        !isNew && el("button", { class: "btn sec", style: "color:var(--bad)", onclick: async () => { if (await removeItems([it.id])) dlg.close(); } }, "Удалить…"),
         el("button", { class: "btn", onclick: save }, "Сохранить")));
     const redraw = () => {
       const bad = C.markup.validate(f.text.value);

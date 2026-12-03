@@ -15,10 +15,11 @@
 
 ## Структура
 - `supabase/migrations/002_one_way.sql` — миграция для живой базы (one_way, новая `private.norm`, `apply_review`, `study_queue` + `one_way`); идемпотентна, запускается вручную в SQL Editor. `schema.sql` = старая схема + эта миграция (тест 12 в `test_db.py` сверяет).
+- `supabase/migrations/003_delete_items.sql` — право delete на items (идемпотентна, вручную в SQL Editor).
 - `supabase/schema.sql` — таблицы items → cards → reviews, settings; RLS «только владелец» (`private.is_owner()`); функции `apply_review` (идемпотентна по id отметки), `study_queue`, `today_stats`, `ping`, `am_i_owner`. `setup_owner.sql` — внести email владельца.
 - `public/core/` — чистая логика (SM-2, normalize, answers/cloze/choice, import, markup — разбор разметки подсветки: `parse/strip/validate/nodes`; подключать раньше normalize и import). SM-2 считается в JS, база только проверяет диапазоны.
 - `public/app.js` — экран практики; `public/admin.js` — админка; `public/api.js` — Supabase; `worker/index.mjs` — суточный keepalive (`/api/health`).
-- Тесты: `node --test test/core.test.js`; `bash test/pg_up.sh && python3 -I test/test_db.py` (локальный Postgres 16, 25 тестов); `python3 -I test/test_norm_equiv.py`; `node test/ui_smoke.js` и `node test/admin_export_smoke.js` (нужен `npm i --no-save jsdom`; `ui_smoke` проверяет и парадигму: цветные спаны, флип без обратной карточки).
+- Тесты: `node --test test/core.test.js`; `bash test/pg_up.sh && python3 -I test/test_db.py` (локальный Postgres 16, 26 тестов); `python3 -I test/test_norm_equiv.py`; `node test/ui_smoke.js` и `node test/admin_export_smoke.js` (нужен `npm i --no-save jsdom`; `ui_smoke` проверяет и парадигму: цветные спаны, флип без обратной карточки).
 - На Mac: `brew install postgresql@16`; Python-тесты через `.venv/bin/python3 -I …` (`python3 -m venv .venv && .venv/bin/pip install "psycopg[binary]"`; `-I` не видит пакеты из `pip --user`). `pg_up.sh` сам выбирает Linux/Mac.
 
 ## Ловушки
@@ -29,7 +30,7 @@
 - `one_way` уходит в insert/update только когда `true` (приложение работает и до миграции); исключение — снятие флажка у уже one_way-единицы. Вставка пачкой с разным набором ключей даёт null (supabase-js), поэтому `api.insertItems` делит на пачки с флагом и без. `study_queue` меняет набор столбцов — её пересоздают через drop + create и заново выдают grant.
 - Пустые значения в DOM: `append(null/false)` печатает «null/false» — фильтровать (см. `details()` в app.js).
 - Секреты в файлы вставлять командой Terminal со скрытым вводом (`read -rs`), не просить править команду руками. Команды Terminal — в отдельных блоках.
-- Ничего не удаляется: единицы/карточки только архивируются, reviews — только insert.
+- Единицу можно удалить навсегда из админки (с подтверждением; с 03.12.2026, миграция `003_delete_items.sql`): карточки и повторы уходят каскадом. Напрямую cards и reviews не удаляются, reviews — только insert. Для «убрать из практики» по-прежнему есть архив.
 
 ## Что осталось
 1. Проверить на реальном iPhone: установка на «Домой», офлайн-отметки (очередь в localStorage уходит при следующей загрузке), отступ под челкой (поправлен в `6a73e9e`).

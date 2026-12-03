@@ -94,4 +94,21 @@ const files = [];
   [...dlg2.querySelectorAll("button")].find(b => b.textContent === "Сохранить").click(); await tick(); await tick();
   const sv2 = patches.find(p => p.id === "a");
   ok(sv2 && !("one_way" in sv2.patch), "обычная единица: one_way в update не отправляется");
+
+  // удаление: из диалога, только после подтверждения
+  const deleted = []; let answer = false, asked = "";
+  w.api.deleteItems = async ids => { deleted.push(...ids); };
+  w.confirm = m => { asked = m; return answer; };
+  $("tbody tr")[2].click(); await tick();
+  const del = () => [...w.document.querySelectorAll("dialog button")].find(b => b.textContent.startsWith("Удалить"));
+  del().click(); await tick();
+  ok(deleted.length === 0 && /навсегда/.test(asked) && /Labas rytas/.test(asked) && w.document.querySelector("dialog"), "отказ в подтверждении: ничего не удалено, диалог открыт");
+  answer = true; del().click(); await tick(); await tick();
+  ok(deleted.join() === "c" && !w.document.querySelector("dialog"), "подтверждение: удалена нужная единица, диалог закрыт");
+  // массовое удаление выбранных
+  $("tbody input[type=checkbox]").forEach(b => { b.checked = false; b.dispatchEvent(new w.Event("change")); }); await tick();
+  ok(btn("Удалить выбранные").disabled, "«Удалить выбранные» неактивна без выбора");
+  const bx = $("tbody input[type=checkbox]"); bx[0].checked = true; bx[0].dispatchEvent(new w.Event("change")); await tick();
+  btn("Удалить выбранные").click(); await tick(); await tick();
+  ok(deleted.join() === "c,a", "массовое удаление выбранных после подтверждения");
 })().catch(e => { console.error("ОШИБКА", e); process.exit(1); });

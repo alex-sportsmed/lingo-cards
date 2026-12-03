@@ -344,8 +344,9 @@ create policy settings_owner on public.settings for all to authenticated
 grant usage on schema public to authenticated;   -- явно, на случай выключенного «Automatically expose new tables»
 revoke all on all tables in schema public from anon;
 revoke all on all tables in schema public from authenticated;
--- Единицы не удаляются (только архив): история повторов остаётся навсегда.
-grant select, insert, update on public.items    to authenticated;
+-- Единицу можно удалить (из админки, с подтверждением): карточки и история её повторов уходят каскадом.
+-- Сами карточки и журнал напрямую не удаляются и не правятся.
+grant select, insert, update, delete on public.items to authenticated;
 grant select, insert, update on public.cards    to authenticated;
 grant select, insert         on public.reviews  to authenticated;   -- журнал только растёт
 grant select, insert, update on public.settings to authenticated;

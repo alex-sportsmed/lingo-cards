@@ -51,6 +51,10 @@
       return out;
     },
     /* patch.one_way админка кладёт только если он true или его нужно снять у уже one_way-единицы */
+    /* удаление единицы навсегда: карточки и история повторов уходят каскадом (нужна миграция 003) */
+    async deleteItems(ids) {
+      for (let i = 0; i < ids.length; i += 100) unwrap(await sb.from("items").delete().in("id", ids.slice(i, i + 100)));
+    },
     updateItem: async (id, patch) => unwrap(await sb.from("items").update(patch).eq("id", id).select().single()),
     async exportAll() {
       const [items, cards, reviews] = await Promise.all([
