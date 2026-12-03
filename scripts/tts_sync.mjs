@@ -1,5 +1,5 @@
 // Озвучка английских единиц и примеров через Azure Speech → Supabase Storage (бакет audio, миграция 004).
-// Запуск на Mac, ключи — из переменных окружения (команда с вводом ключей: см. CLAUDE.md / ответ в чате):
+// Запуск на Mac; ключи — из файла ~/.config/lingo-cards/env (один раз создаётся командой из чата) или из переменных окружения:
 //   LINGO_EMAIL, LINGO_PASSWORD  — вход владельца в Lingo Cards
 //   AZURE_SPEECH_KEY, AZURE_SPEECH_REGION (напр. westeurope); AZURE_VOICE (по умолчанию en-GB-SoniaNeural)
 //   --dry — только посчитать, ничего не озвучивать и не загружать
@@ -10,6 +10,16 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
+
+// Ключи можно один раз положить в файл вне репозитория (по умолчанию ~/.config/lingo-cards/env, права 600), строки KEY=значение.
+// Уже заданные в окружении переменные файл не перебивает.
+const envFile = process.env.LINGO_ENV || path.join(process.env.HOME || "", ".config/lingo-cards/env");
+try {
+  for (const line of fs.readFileSync(envFile, "utf8").split(/\r?\n/)) {
+    const m = line.match(/^\s*([A-Z_]+)=(.*)$/);
+    if (m && !process.env[m[1]]) process.env[m[1]] = m[2];
+  }
+} catch { /* файла нет — берём из окружения */ }
 const audio = createRequire(import.meta.url)(path.join(root, "public/core/audio.js"));
 const cfgText = fs.readFileSync(path.join(root, "public/config.js"), "utf8");
 const cfg = k => (cfgText.match(new RegExp(k + '\\s*:\\s*"([^"]+)"')) || [])[1];

@@ -4,6 +4,7 @@ const { spawn } = require("child_process");
 const runNode = (args, env) => new Promise(res => { const c = spawn("node", args, { env }); let stdout = "", stderr = ""; c.stdout.on("data", d => stdout += d); c.stderr.on("data", d => stderr += d); c.on("close", status => res({ status, stdout, stderr })); });
 const path = require("path");
 const A = require("../public/core/audio.js");
+const fs = require("fs"), os = require("os");
 let failed = false;
 const ok = (c, l) => { console.log((c ? "OK   " : "FAIL ") + l); if (!c) failed = true; };
 
@@ -40,7 +41,15 @@ srv.listen(0, async () => {
   items[0].text = "give in";
   r = await run([]);
   ok(r.status === 0 && ssml.length === before + 1, "изменили текст → озвучен только новый (" + r.stdout.trim().split("\n")[0] + ")");
-  r = await runNode([path.join(__dirname, "..", "scripts", "tts_sync.mjs")], { ...process.env, SUPABASE_URL: base, LINGO_EMAIL: "", LINGO_PASSWORD: "", AZURE_SPEECH_KEY: "", AZURE_SPEECH_REGION: "" });
+  r = await runNode([path.join(__dirname, "..", "scripts", "tts_sync.mjs")], { ...process.env, SUPABASE_URL: base, LINGO_ENV: "/nonexistent/env", LINGO_EMAIL: "", LINGO_PASSWORD: "", AZURE_SPEECH_KEY: "", AZURE_SPEECH_REGION: "" });
   ok(r.status === 1 && /Не заданы/.test(r.stderr), "без ключей: понятная ошибка");
+  // ключи из файла, а не из окружения
+  const ef = path.join(os.tmpdir(), "lingo-env-" + process.pid);
+  fs.writeFileSync(ef, "LINGO_EMAIL=a@b.c\nLINGO_PASSWORD=p=w#$x\nAZURE_SPEECH_REGION=westeurope\nAZURE_SPEECH_KEY=k\n", { mode: 0o600 });
+  items[1].text = "bird";
+  const n0 = ssml.length;
+  r = await runNode([path.join(__dirname, "..", "scripts", "tts_sync.mjs")], { PATH: process.env.PATH, HOME: process.env.HOME, SUPABASE_URL: base, AZURE_ENDPOINT: base, LINGO_ENV: ef });
+  fs.unlinkSync(ef);
+  ok(r.status === 0 && ssml.length === n0 + 1, "ключи читаются из файла env (в том числе пароль со спецсимволами), окружение пустое");
   srv.close(); process.exit(failed ? 1 : 0);
 });
