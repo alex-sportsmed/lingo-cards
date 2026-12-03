@@ -48,7 +48,8 @@
     return vs.sort((a, b) => rank(a) - rank(b))[0] || null;
   }
   /* Сначала озвученный файл (Azure → Supabase Storage, scripts/tts_sync.mjs); нет файла — синтез iPhone. */
-  const missing = new Set();
+  const missing = new Map();   // адрес → когда не нашли; через 2 минуты пробуем снова (файл мог появиться после запуска скрипта)
+  const isMissing = u => { const t = missing.get(u); if (t && Date.now() - t < 120000) return true; missing.delete(u); return false; };
   let playing = null;
   function speak(text, c) {
     const t = (text || "").replace(/\s+/g, " ").trim();
@@ -57,9 +58,9 @@
     if (hasTTS()) speechSynthesis.cancel();
     if (c && c.item_id && hasAudio()) {
       const url = LingoCore.audio.url(window.LINGO_CONFIG.supabaseUrl, c.item_id, t);
-      if (!missing.has(url)) {
+      if (!isMissing(url)) {
         let done = false;
-        const fallback = () => { if (done) return; done = true; missing.add(url); synth(t); };
+        const fallback = () => { if (done) return; done = true; missing.set(url, Date.now()); synth(t); };
         const a = new Audio(url);
         playing = a;
         a.addEventListener("error", fallback, { once: true });
