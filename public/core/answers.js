@@ -99,7 +99,9 @@
 
   /* Какое упражнение показать. Литовский — всегда флип. Английский: recognize → флип или выбор,
      produce → ввод; cloze — если у единицы есть пример с разметкой. Выбор возвращается через
-     round-robin по счётчику показа, чтобы не зависеть от случайности (проверяемо тестом). */
+     round-robin по счётчику показа, чтобы не зависеть от случайности (проверяемо тестом).
+     opts.typing === false выключает упражнения с вводом (typed, cloze): produce → флип,
+     у recognize меню сжимается до flip/choice. */
   function pickExercise(item, direction, opts) {
     const o = opts || {};
     if (item.lang !== "en") return "flip";

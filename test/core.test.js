@@ -154,6 +154,19 @@ test("pickExercise: литовский — всегда флип; английс
   assert.equal(A.pickExercise(withCloze, "produce", { turn: 1 }), "cloze");
 });
 
+test("pickExercise: typing:false — ни ввода, ни cloze, только флип и выбор", () => {
+  const withCloze = { lang: "en", kind: "expression", examples: ["He [[gave up]]."] };
+  const plain = { lang: "en", kind: "word", examples: [] };
+  for (const item of [withCloze, plain]) for (const turn of [0, 1, 2, 3, 4, 5]) {
+    for (const canChoice of [true, false]) {
+      assert.equal(A.pickExercise(item, "produce", { turn, canChoice, typing: false }), "flip");
+      const ex = A.pickExercise(item, "recognize", { turn, canChoice, typing: false });
+      assert.ok(ex === "flip" || ex === "choice", "recognize: " + ex);
+    }
+  }
+  assert.equal(A.pickExercise(plain, "recognize", { turn: 1, canChoice: true, typing: false }), "choice");
+});
+
 // ---------------------------------------------------------------- импорт (4, 5)
 
 const SAMPLE = `lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note,tags

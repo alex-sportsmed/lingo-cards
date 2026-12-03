@@ -92,6 +92,7 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   const A3 = () => w3.document.getElementById("app");
   const junk = () => /null|false|undefined|\[object/.test(A3().textContent);
   const ok = (c, label) => { console.log((c ? "OK   " : "FAIL ") + label); if (!c) process.exitCode = 1; };
+  ok(!seen.has("typed") && !seen.has("cloze"), "ввод и cloze выключены (TYPING=false)");
   let prompt = A3().querySelector(".prompt");
   const spans = [...prompt.querySelectorAll("span")];
   ok(spans.map(x => x.className + ":" + x.textContent).join("|") === "hl1:k|hl1:kime|hl2:kite", "лицевая сторона: цветные спаны hl1/hl2");

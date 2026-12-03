@@ -120,11 +120,12 @@
   const TYPING = false;
 
   function exerciseFor(c) {
-    if (isMulti(c)) return { ex: "flip", choice: null };
+    if (c._ex) return c._ex;                          // перерисовка той же карточки не должна менять упражнение и сдвигать счётчик
+    if (isMulti(c)) return (c._ex = { ex: "flip", choice: null });
     let choice = null;
-    if (c.lang === "en") choice = A.buildChoice(c, c.direction, st.pool);
+    if (c.lang === "en" && c.direction === "recognize") choice = A.buildChoice(c, c.direction, st.pool);   // выбор есть только у recognize
     const ex = A.pickExercise(c, c.direction, { turn: st.turn++, canChoice: !!choice, typing: TYPING });
-    return { ex, choice };
+    return (c._ex = { ex, choice });
   }
 
   function details(c, full) {
@@ -263,7 +264,7 @@
       answer: answerText || null, duration_ms: Date.now() - st.t0, ...n
     };
     st.cur = null;
-    if (rating === SM.AGAIN) st.queue.push({ ...c, ...n, is_new: false });   // повтор в этой же сессии (в памяти)
+    if (rating === SM.AGAIN) st.queue.push({ ...c, ...n, is_new: false, _ex: null });   // повтор в этой же сессии (в памяти)
     mount(el("div", { class: "center" }, S.session.loading));
     try {
       const r = await api.review(rec);
