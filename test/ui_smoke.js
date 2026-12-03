@@ -151,4 +151,15 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   ok(spoken.length === 1 && spoken[0][1] === "en-US" && spoken[0][2] === "Samantha", "акцент en-US из настроек, голос Samantha");
   const f = [...wt7.document.querySelectorAll(".foot a")].map(a => a.textContent);
   ok(f.includes("Акцент: US") && f.includes("Автозвук: нет"), "в подвале видны настройки звука (" + f.join("|") + ")");
+
+  // «Сброс дня»: пустая очередь → кнопка → запрос очереди со сдвигом на сутки
+  const calls = [];
+  let empty = true;
+  const wt8 = mk(`<main id="app"></main>`, ["core/markup.js", "core/normalize.js", "core/sm2.js", "core/answers.js"], { ...api, queue: async (lang, shift) => { calls.push(shift || 0); return empty ? [] : [{ ...items[1] }]; } });
+  wt8.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
+  await tick(); await tick();
+  const rb = [...wt8.document.querySelectorAll("button")].find(b => b.textContent === "Сброс дня");
+  ok(!!rb && /На сегодня всё/.test(wt8.document.body.textContent), "пустая очередь: есть кнопка «Сброс дня»");
+  empty = false; rb.click(); await tick(); await tick();
+  ok(calls.join(",") === "0,1" && !!wt8.document.querySelector(".card"), "сброс дня: повторный запрос очереди со сдвигом 1 сутки, карточки появились (" + calls.join(",") + ")");
 })().catch(e => { console.error("ОШИБКА", e); process.exit(1); });

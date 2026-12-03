@@ -33,7 +33,8 @@
     async signOut() { await sb.auth.signOut(); },
     async isOwner() { return unwrap(await sb.rpc("am_i_owner")) === true; },
 
-    queue: async lang => unwrap(await sb.rpc("study_queue", { p_lang: lang || null })),
+    // shiftDays > 0 — «Сброс дня»: очередь считается так, будто уже наступил следующий день (счётчики лимитов с нуля, повторы «на завтра» доступны).
+    queue: async (lang, shiftDays = 0) => unwrap(await sb.rpc("study_queue", shiftDays ? { p_lang: lang || null, p_now: new Date(Date.now() + shiftDays * 864e5).toISOString() } : { p_lang: lang || null })),
     stats: async () => (unwrap(await sb.rpc("today_stats")))[0],
     settings: async () => unwrap(await sb.from("settings").select("*").maybeSingle()),
     saveSettings: async patch => unwrap(await sb.from("settings").upsert(patch).select().single()),

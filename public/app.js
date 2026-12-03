@@ -63,7 +63,7 @@
   /* ---------------------------------------------------------------- сессия практики */
   // Последний выбранный язык запоминается на устройстве; по умолчанию (и если там старое «Все») — English.
   const savedLang = (() => { try { const v = localStorage.getItem("lingo.lang"); return v === "lt" ? "lt" : "en"; } catch { return "en"; } })();
-  const st = { lang: savedLang, queue: [], pool: [], turn: 0, cur: null, t0: 0, loaded: false };
+  const st = { lang: savedLang, queue: [], pool: [], turn: 0, cur: null, t0: 0, loaded: false, shift: 0 };
 
   async function load() {
     mount(el("div", { class: "center" }, S.session.loading));
@@ -71,7 +71,7 @@
       await api.flush();
       // многострочные и размеченные единицы в варианты «выбора из 4» не годятся
       if (!st.pool.length) st.pool = (await api.pool()).filter(p => !isRich(p));
-      st.queue = await api.queue(st.lang);
+      st.queue = await api.queue(st.lang, st.shift);
       next();
     } catch (e) { mount(el("div", { class: "msg bad" }, e.message)); }
   }
@@ -95,7 +95,9 @@
 
   function next() {
     st.cur = st.queue.shift() || null;
-    if (!st.cur) return mount(header(), el("div", { class: "center" }, el("h1", {}, S.session.done), el("div", { class: "note" }, S.session.doneSub)), footer());
+    if (!st.cur) return mount(header(), el("div", { class: "center" }, el("h1", {}, S.session.done), el("div", { class: "note" }, S.session.doneSub),
+      el("button", { class: "btn sec", style: "margin-top:16px", onclick: () => { st.shift += 1; load(); } }, S.session.resetDay),
+      el("div", { class: "note", style: "margin-top:6px" }, S.session.resetDayHint)), footer());
     st.t0 = Date.now();
     renderCard();
   }
