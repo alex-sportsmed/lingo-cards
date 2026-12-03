@@ -160,6 +160,7 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   await tick(); await tick();
   const rb = [...wt8.document.querySelectorAll("button")].find(b => b.textContent === "Сброс дня");
   ok(!!rb && /На сегодня всё/.test(wt8.document.body.textContent), "пустая очередь: есть кнопка «Сброс дня»");
+  ok([...wt8.document.querySelectorAll(".foot a")].some(a => a.textContent === "Сброс дня"), "«Сброс дня» есть и в подвале");
   empty = false; rb.click(); await tick(); await tick();
   ok(calls.join(",") === "0,1" && !!wt8.document.querySelector(".card"), "сброс дня: повторный запрос очереди со сдвигом 1 сутки, карточки появились (" + calls.join(",") + ")");
 })().catch(e => { console.error("ОШИБКА", e); process.exit(1); });

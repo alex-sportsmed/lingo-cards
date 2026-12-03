@@ -90,6 +90,7 @@
     return el("div", { class: "bar foot" },
       el("a", { href: "/admin.html" }, S.nav.admin),
       hasTTS() && acc, hasTTS() && auto,
+      el("a", { href: "#", onclick: e => { e.preventDefault(); st.shift += 1; load(); } }, S.session.resetDay),
       el("a", { href: "#", onclick: async e => { e.preventDefault(); await api.signOut(); boot(); } }, S.nav.logout));
   }
 
