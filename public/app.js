@@ -116,11 +116,14 @@
     return { prompt: rec ? txt() : tr(), answer: rec ? tr() : txt(), answerPlain: rec ? M.strip(c.translation) : M.strip(c.text) };
   }
 
+  /* Упражнения с вводом текста (typed, cloze) пока отключены (03.12.2026); true — вернуть. */
+  const TYPING = false;
+
   function exerciseFor(c) {
     if (isMulti(c)) return { ex: "flip", choice: null };
     let choice = null;
     if (c.lang === "en") choice = A.buildChoice(c, c.direction, st.pool);
-    const ex = A.pickExercise(c, c.direction, { turn: st.turn++, canChoice: !!choice });
+    const ex = A.pickExercise(c, c.direction, { turn: st.turn++, canChoice: !!choice, typing: TYPING });
     return { ex, choice };
   }
 

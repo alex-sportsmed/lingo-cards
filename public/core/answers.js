@@ -103,8 +103,10 @@
   function pickExercise(item, direction, opts) {
     const o = opts || {};
     if (item.lang !== "en") return "flip";
-    const canCloze = !!pickClozeExample(item);
+    const typing = o.typing !== false;                 // ввод ответа (typed, cloze) можно отключить: opts.typing = false
+    const canCloze = typing && !!pickClozeExample(item);
     const turn = o.turn | 0;
+    if (!typing && direction === "produce") return "flip";
     if (direction === "produce") return canCloze && turn % 2 === 1 ? "cloze" : "typed";
     const menu = ["flip", "choice"].concat(canCloze ? ["cloze"] : []);
     const ex = menu[turn % menu.length];
