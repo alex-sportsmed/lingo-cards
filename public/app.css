@@ -64,6 +64,9 @@ dialog::backdrop{background:rgba(0,0,0,.55)}
 .pill.draft{color:var(--warn);border-color:var(--warn)}
 /* админка: кнопки обычного начертания на ступень мельче; опасное действие — красная обводка */
 body.admin button.btn{font-weight:400;font-size:15px;padding:10px 16px}
+.navbtns{display:flex;gap:8px}
+body.admin a.btn{display:inline-block;text-decoration:none;font-size:15px;font-weight:400;padding:10px 16px;border-radius:12px;line-height:1.4}
+body.admin a.btn.go{color:var(--acc-t);border:1px solid var(--acc-t);background:transparent}
 button.btn.danger{background:transparent;color:var(--bad-t);border:1px solid var(--bad-t)}
 body.admin button.btn:disabled{opacity:.45;cursor:default}
 /* чекбокс слева от подписи, на одной строке, по базовой линии */

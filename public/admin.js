@@ -52,7 +52,9 @@
       el("div", { class: "bar" },
         el("div", { class: "seg" }, tabs.map(([k, t]) => el("button", { class: state.tab === k ? "on" : "", onclick: () => { if (k !== state.tab && !leaveOk()) return; state.tab = k; render(); } },
           t, k === "export" && exportStale() ? el("i", { class: "dot", title: "Резервная копия устарела", "aria-label": "Резервная копия устарела" }) : null))),
-        el("span", {}, el("a", { href: "/", onclick: e => { if (!leaveOk()) e.preventDefault(); } }, "Практика"), " · ", el("a", { href: "#", onclick: async e => { e.preventDefault(); if (!leaveOk()) return; state.dirty = false; await api.signOut(); location.href = "/"; } }, "Выйти"))),
+        el("span", { class: "navbtns" },
+          el("a", { class: "btn sec go", href: "/", onclick: e => { if (!leaveOk()) e.preventDefault(); } }, "Практика"),
+          el("button", { class: "btn sec", onclick: async () => { if (!leaveOk()) return; state.dirty = false; await api.signOut(); location.href = "/"; } }, "Выйти"))),
       stale30 && el("div", { class: "msg warn" }, last ? "Последний экспорт был больше 30 дней назад." : "Экспорт ещё ни разу не делался.", " Сделайте резервную копию во вкладке «Экспорт»."),
       content].filter(Boolean));   // без filter булево false печаталось бы текстом «false»
   }
