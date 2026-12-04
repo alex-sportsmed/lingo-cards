@@ -130,12 +130,12 @@ create index reviews_by_card on public.reviews (card_id);
 -- Настройки: одна строка на владельца.
 create table public.settings (
   owner_id              uuid primary key default auth.uid() references auth.users(id) on delete cascade,
-  new_per_day_en        int not null default 10 check (new_per_day_en between 0 and 200),
-  new_per_day_lt        int not null default 10 check (new_per_day_lt between 0 and 200),
-  max_reviews_per_day   int not null default 200 check (max_reviews_per_day between 1 and 2000),
+  new_per_day_en        int not null default 3 check (new_per_day_en between 0 and 200),
+  new_per_day_lt        int not null default 3 check (new_per_day_lt between 0 and 200),
+  new_block_threshold   int not null default 70 check (new_block_threshold between 0 and 10000),   -- к повторению больше → новые не выдаются
   day_start_hour        smallint not null default 4 check (day_start_hour between 0 and 23),
   timezone              text not null default 'Europe/Vilnius',
-  hard_threshold        smallint not null default 3 check (hard_threshold between 1 and 20),
+  hard_threshold        smallint not null default 6 check (hard_threshold between 1 and 20),
   last_export_at        timestamptz
 );
 
@@ -264,8 +264,9 @@ as $$
 $$;
 
 -- Очередь сессии (p_tag — только единицы с этим тегом, «группа»: тогда без дневных лимитов,
--- все просроченные и все новые карточки группы): сначала просроченные повторы (в пределах дневного потолка),
--- затем новые карточки (в пределах дневного лимита по каждому языку).
+-- все просроченные и все новые карточки группы): сначала ВСЕ просроченные повторы (не обрезаются),
+-- затем новые карточки в пределах дневного лимита по языку; если к повторению на начало дня больше
+-- new_block_threshold (оба языка вместе) — новых нет. Копия — supabase/migrations/006_load_rules.sql.
 create function public.study_queue(p_lang text default null, p_now timestamptz default now(), p_tag text default null)
 returns table (
   card_id uuid, item_id uuid, direction text, state text, due_at timestamptz,
@@ -275,19 +276,33 @@ returns table (
 language plpgsql stable set search_path = ''
 as $$
 declare
-  v_max_en  int := coalesce((select new_per_day_en from public.settings), 10);
-  v_max_lt  int := coalesce((select new_per_day_lt from public.settings), 10);
-  v_max_rev int := coalesce((select max_reviews_per_day from public.settings), 200);
-  v_hard    int := coalesce((select hard_threshold from public.settings), 3);
+  v_max_en  int := coalesce((select new_per_day_en from public.settings), 3);
+  v_max_lt  int := coalesce((select new_per_day_lt from public.settings), 3);
+  v_block   int := coalesce((select new_block_threshold from public.settings), 70);
+  v_hard    int := coalesce((select hard_threshold from public.settings), 6);
   v_stats   record;
+  v_backlog int;
   v_left_en int;
   v_left_lt int;
-  v_left_rev int;
 begin
   select * into v_stats from public.today_stats(p_now);
-  v_left_en  := greatest(v_max_en - v_stats.new_en, 0);
-  v_left_lt  := greatest(v_max_lt - v_stats.new_lt, 0);
-  v_left_rev := greatest(v_max_rev - v_stats.reviews_done, 0);
+  v_left_en := greatest(v_max_en - v_stats.new_en, 0);
+  v_left_lt := greatest(v_max_lt - v_stats.new_lt, 0);
+
+  -- Повторы, срок которых наступил, не обрезаются никогда. Новые не выдаются, если к повторению на начало
+  -- учебного дня больше порога (оба языка вместе, теги и язык не учитываются). Счёт «на начало дня» не падает
+  -- по ходу дня: к просроченным сейчас добавлены карточки, уже повторённые сегодня (не новые на момент оценки).
+  select count(*) into v_backlog from (
+    select c.id from public.cards c join public.items i on i.id = c.item_id
+      where i.status = 'active' and c.state <> 'new' and c.due_at <= p_now
+    union
+    select r.card_id from public.reviews r join public.cards c on c.id = r.card_id
+      join public.items i on i.id = c.item_id
+      where i.status = 'active' and r.reviewed_at >= public.study_day_start(p_now) and r.interval_before > 0
+  ) b;
+  if v_backlog > v_block then
+    v_left_en := 0; v_left_lt := 0;
+  end if;
 
   return query
   with due as (
@@ -296,7 +311,6 @@ begin
     where i.status = 'active' and c.state <> 'new' and c.due_at <= p_now
       and (p_lang is null or i.lang = p_lang) and (p_tag is null or p_tag = any(i.tags))
     order by c.due_at, c.id
-    limit case when p_tag is null then v_left_rev end
   ), fresh as (
     select c.*, i.lang as i_lang, true as is_new,
            row_number() over (partition by i.lang order by i.created_at, c.direction, c.id) as rn

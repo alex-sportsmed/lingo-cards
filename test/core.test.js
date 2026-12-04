@@ -39,7 +39,7 @@ test("SM-2: новая карточка, все четыре оценки", () =
   assert.deepEqual(sm2.next(fresh, 3), { state: "review", interval_days: 1, ease: 2.5, reps: 1, lapses: 0 });
   assert.deepEqual(sm2.next(fresh, 4), { state: "review", interval_days: 4, ease: 2.65, reps: 1, lapses: 0 });
   assert.deepEqual(sm2.next(fresh, 2), { state: "review", interval_days: 1, ease: 2.35, reps: 1, lapses: 0 });
-  assert.deepEqual(sm2.next(fresh, 1), { state: "learning", interval_days: 1, ease: 2.3, reps: 0, lapses: 1 });
+  assert.deepEqual(sm2.next(fresh, 1), { state: "learning", interval_days: 1, ease: 2.3, reps: 0, lapses: 0 });   // «снова» на новой — не провал
 });
 
 test("SM-2: карточка на повторе (интервал 6, ease 2.5), все четыре оценки", () => {
@@ -60,6 +60,13 @@ test("SM-2: «хорошо» всегда растит интервал мини
 test("SM-2: ease не падает ниже 1,3; lapses копятся", () => {
   assert.equal(sm2.next(rev(10, 1.3), 1).ease, 1.3);
   assert.equal(sm2.next(rev(10, 1.35), 2).ease, 1.3);
+  assert.equal(sm2.next(rev(10, 2.5, 3, 2), 1).lapses, 3);
+});
+
+test("SM-2: провал считает только «снова» на выученной карточке (review), не на new/learning", () => {
+  const learning = { state: "learning", interval_days: 1, ease: 2.3, reps: 0, lapses: 2 };
+  assert.equal(sm2.next(fresh, 1).lapses, 0);
+  assert.equal(sm2.next(learning, 1).lapses, 2);
   assert.equal(sm2.next(rev(10, 2.5, 3, 2), 1).lapses, 3);
 });
 

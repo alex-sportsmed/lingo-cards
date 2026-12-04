@@ -62,6 +62,27 @@ dialog{background:var(--card);color:var(--fg);border:1px solid var(--line);borde
 dialog::backdrop{background:rgba(0,0,0,.55)}
 .pill{font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
 .pill.draft{color:var(--warn);border-color:var(--warn)}
+/* админка: кнопки обычного начертания на ступень мельче; опасное действие — красная обводка */
+body.admin button.btn{font-weight:400;font-size:15px;padding:10px 16px}
+button.btn.danger{background:transparent;color:var(--bad-t);border:1px solid var(--bad-t)}
+body.admin button.btn:disabled{opacity:.45;cursor:default}
+/* чекбокс слева от подписи, на одной строке, по базовой линии */
+label.chk{display:inline-flex;gap:8px;align-items:baseline;margin:0;font-size:15px;color:var(--fg);cursor:pointer}
+label.chk input,th.chkcol input,td.chkcol input{width:auto;margin:0}
+.chkcol{width:32px}
+.filters .chip{margin:0;align-self:auto}
+.chip.on{background:var(--acc-b);border-color:var(--acc-b);color:#fff}
+.seg button{position:relative}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--warn);margin-left:6px;vertical-align:middle}
+.bulk{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:12px;padding:8px 12px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.bulk b{font-weight:600;margin-right:8px}
+th.sortable{cursor:pointer;user-select:none;white-space:nowrap}th.sortable:hover{color:var(--fg)}
+.edit{color:var(--mut)}tr.click:hover .edit{color:var(--fg)}
+.hardtag{color:var(--bad-t)}
+.stale{color:var(--warn-t);font-weight:600}
+.dropzone{position:relative;border-radius:10px}
+.dropzone.over textarea{border-color:var(--acc);box-shadow:0 0 0 3px rgba(45,108,223,.35);background:rgba(45,108,223,.08)}
+.numrow{display:flex;align-items:center;gap:8px}.unit{color:var(--mut);font-size:15px}
 pre{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px;font-size:13px}
 
 .card{position:relative}

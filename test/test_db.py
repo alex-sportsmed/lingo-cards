@@ -333,25 +333,77 @@ def _():
     return str(a) == "2026-11-29 02:00:00" and str(b) == "2026-11-30 02:00:00", f"{a} | {b}"
 
 
-@test("10. потолок повторов: просроченных выдаётся не больше max_reviews_per_day − сделано")
+@test("10. повторы не обрезаются: просрочено 250 — выдаются все 250")
 def _():
     s = Session(OWNER)
-    s.q("insert into public.settings (max_reviews_per_day, new_per_day_en, new_per_day_lt) values (3, 0, 0)")
-    seed_queue(s, 6, 0)
+    s.q("insert into public.settings (new_per_day_en, new_per_day_lt) values (0, 0)")
+    seed_queue(s, 250, 0)
     s.q("update public.cards set state='review', interval_days=3, due_at = now() - interval '1 day'")
     rows = s.q("select is_new from public.study_queue(null, now())")
     s.close()
-    return len(rows) == 3 and not any(r[0] for r in rows), f"выдано {len(rows)}"
+    return len(rows) == 250 and not any(r[0] for r in rows), f"выдано {len(rows)}"
+
+
+def backlog_case(n_due, thr=None, en=3, lt=3, extra_en=5, extra_lt=5):
+    """n_due просроченных (поровну en/lt), плюс свежие единицы; возвращает (повторов, новых en, новых lt)."""
+    s = Session(OWNER)
+    if thr is None:
+        s.q("insert into public.settings default values")
+    else:
+        s.q("insert into public.settings (new_block_threshold, new_per_day_en, new_per_day_lt) values (%s, %s, %s)", (thr, en, lt))
+    seed_queue(s, n_due // 2 + extra_en, n_due - n_due // 2 + extra_lt)
+    s.q("""update public.cards set state='review', interval_days=3, due_at = now() - interval '1 day'
+           where id in (select c.id from (select c.id, row_number() over (partition by i.lang order by i.text) rn, i.lang
+                        from public.cards c join public.items i on i.id=c.item_id) c where (c.lang='en' and c.rn <= %s) or (c.lang='lt' and c.rn <= %s))""",
+        (n_due // 2, n_due - n_due // 2))
+    rows = s.q("select is_new, lang from public.study_queue(null, now())")
+    s.close()
+    return (sum(1 for r in rows if not r[0]), sum(1 for r in rows if r[0] and r[1] == "en"), sum(1 for r in rows if r[0] and r[1] == "lt"))
+
+
+@test("10. по умолчанию: к повторению ≤ 70 — новых до 3+3; > 70 — новых нет, повторы все")
+def _():
+    ok_70 = backlog_case(70)      # ровно на пороге — новые выдаются
+    over = backlog_case(72)       # 72 > 70 (оба языка вместе) — новых нет
+    return ok_70 == (70, 3, 3) and over == (72, 0, 0), f"70: {ok_70}; 72: {over}"
+
+
+@test("10. порог суммарный по языкам и не зависит от фильтра языка; новые в день по умолчанию 3 и 3")
+def _():
+    s = Session(OWNER)
+    s.q("insert into public.settings (new_block_threshold) values (10)")
+    d = s.q("select new_per_day_en, new_per_day_lt, hard_threshold, new_block_threshold from public.settings")[0]
+    seed_queue(s, 8, 8)
+    # 6 en + 6 lt просрочены = 12 > 10; просим только en — новых всё равно нет
+    s.q("""update public.cards set state='review', interval_days=3, due_at = now() - interval '1 day'
+           where id in (select c.id from (select c.id, row_number() over (partition by i.lang order by i.text) rn from public.cards c join public.items i on i.id=c.item_id) c where c.rn <= 6)""")
+    only_en = s.q("select is_new from public.study_queue('en', now())")
+    s.close()
+    return tuple(d) == (3, 3, 6, 10) and len(only_en) == 6 and not any(r[0] for r in only_en), f"{d} en={len(only_en)}"
+
+
+@test("10. порог «на начало дня»: повторив часть просроченных, новые не появляются посреди дня")
+def _():
+    s = Session(OWNER)
+    s.q("insert into public.settings (new_block_threshold, new_per_day_en, new_per_day_lt) values (5, 3, 3)")
+    seed_queue(s, 8, 0)
+    s.q("update public.cards set state='review', interval_days=3, due_at = now() - interval '1 day' where id in (select id from public.cards order by id limit 6)")
+    first = s.q("select card_id, is_new from public.study_queue('en', now())")
+    for (cid, is_new) in first[:3]:
+        review(s, cid, rating=3, state="review", interval=5, reps=5, at=str(s.q("select now()")[0][0]))
+    after = s.q("select is_new from public.study_queue('en', now() + interval '1 minute')")
+    s.close()
+    return len(first) == 6 and not any(r[1] for r in first) and len(after) == 3 and not any(r[0] for r in after), f"было {len(first)}, осталось {len(after)}"
 
 
 @test("14. is_hard: карточка с lapses ≥ порога помечается «трудной»")
 def _():
     s = Session(OWNER)
-    s.q("insert into public.settings (hard_threshold) values (3)")
+    s.q("insert into public.settings (hard_threshold) values (6)")
     seed_queue(s, 2, 0)
     ids = [r[0] for r in s.q("select id from public.cards order by id")]
-    s.q("update public.cards set state='review', due_at=now()-interval '1 day', lapses=3 where id=%s", (ids[0],))
-    s.q("update public.cards set state='review', due_at=now()-interval '1 day', lapses=2 where id=%s", (ids[1],))
+    s.q("update public.cards set state='review', due_at=now()-interval '1 day', lapses=6 where id=%s", (ids[0],))
+    s.q("update public.cards set state='review', due_at=now()-interval '1 day', lapses=5 where id=%s", (ids[1],))
     rows = {r[0]: r[1] for r in s.q("select card_id, is_hard from public.study_queue(null, now())")}
     s.close()
     return rows == {ids[0]: True, ids[1]: False}, f"{rows}"
@@ -541,11 +593,33 @@ def migration_check():
             plain_produce = c.execute("select count(*) from public.cards where item_id=%s and direction='produce'", (ids[0],)).fetchone()[0]
             cols = c.execute("select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='study_queue'").fetchone()[0]
 
-        run_sql(OLD_DB, migration)          # повторный запуск 002 (вернул старую study_queue) — затем снова 005, как при накате по порядку
-        run_sql(OLD_DB, migration5)
+        migration6 = (ROOT / "supabase" / "migrations" / "006_load_rules.sql").read_text()
+        # журнал для пересчёта: снова(new) → снова(learning) → хорошо → снова(review) → трудно → снова(review): провалов выученной = 2, старый счёт 5
         with psycopg.connect(f"{BASE} dbname={OLD_DB}", autocommit=True) as c:
             c.execute("select set_config('request.jwt.claim.sub', %s, false)", (OWNER,))
-            snap3 = c.execute("select id, text, translation, mnemonic, status, updated_at from public.items where id <> %s order by id", (ow,)).fetchall()
+            lid = c.execute("insert into public.items (lang, kind, text, translation) values ('en','word','leech','пиявка') returning id").fetchone()[0]
+            lcid = c.execute("select id from public.cards where item_id=%s", (lid,)).fetchone()[0]
+            for n, rt in enumerate([1, 1, 3, 1, 2, 1]):
+                c.execute("select public.apply_review(gen_random_uuid(), %s, %s::timestamptz + make_interval(mins => %s), 'flip', %s::smallint, null, null, 'review', 1, 2.5, 1, %s)", (lcid, "2026-11-20 10:00+02", n, rt, n))
+            c.execute("update public.cards set lapses = 5 where id = %s", (lcid,))
+            c.execute("insert into public.settings (new_per_day_en, new_per_day_lt, hard_threshold, max_reviews_per_day) values (10, 10, 3, 150)")
+        run_sql(OLD_DB, migration6)
+        with psycopg.connect(f"{BASE} dbname={OLD_DB}", autocommit=True) as c:
+            lap = c.execute("select lapses from public.cards where id=%s", (lcid,)).fetchone()[0]
+            st = c.execute("select new_per_day_en, new_per_day_lt, hard_threshold, new_block_threshold, day_start_hour, timezone from public.settings").fetchone()
+            nrev = c.execute("select count(*) from public.reviews where card_id=%s", (lcid,)).fetchone()[0]
+            col_gone = c.execute("select count(*) from information_schema.columns where table_name='settings' and column_name='max_reviews_per_day'").fetchone()[0]
+        mig6_problems = []
+        if lap != 2: mig6_problems.append(f"lapses после пересчёта {lap}, ожидалось 2")
+        if tuple(st) != (3, 3, 6, 70, 4, "Europe/Vilnius"): mig6_problems.append(f"настройки после 006: {st}")
+        if nrev != 6 or col_gone: mig6_problems.append(f"журнал {nrev}, столбец убран: {col_gone == 0}")
+        run_sql(OLD_DB, migration6)         # 006 идемпотентна
+        run_sql(OLD_DB, migration)          # повторный запуск 002 (вернул старую study_queue) — затем снова 005 и 006, как при накате по порядку
+        run_sql(OLD_DB, migration5)
+        run_sql(OLD_DB, migration6)
+        with psycopg.connect(f"{BASE} dbname={OLD_DB}", autocommit=True) as c:
+            c.execute("select set_config('request.jwt.claim.sub', %s, false)", (OWNER,))
+            snap3 = c.execute("select id, text, translation, mnemonic, status, updated_at from public.items where id <> %s and id <> %s order by id", (ow, lid)).fetchall()
             again_ok = snap3 == snap2
             # права на study_queue: аноним не вызывает, authenticated вызывает
             priv = c.execute("select has_function_privilege('anon', 'public.study_queue(text, timestamptz, text)', 'execute'), has_function_privilege('authenticated', 'public.study_queue(text, timestamptz, text)', 'execute')").fetchone()
@@ -565,7 +639,12 @@ def migration_check():
             del_new = c.execute(q).fetchone()
         with psycopg.connect(f"{BASE} dbname={OLD_DB}", autocommit=True) as c:
             del_old = c.execute(q).fetchone()
-        problems = []
+        with psycopg.connect(f"{BASE} dbname={OLD_DB}", autocommit=True) as c:
+            sc_old = c.execute("select column_name, data_type, is_nullable, column_default from information_schema.columns where table_schema='public' and table_name in ('settings','cards') order by table_name, column_name").fetchall()
+        with psycopg.connect(f"{BASE} dbname=lingo", autocommit=True) as c:
+            sc_new = c.execute("select column_name, data_type, is_nullable, column_default from information_schema.columns where table_schema='public' and table_name in ('settings','cards') order by table_name, column_name").fetchall()
+        problems = list(mig6_problems)
+        if sc_old != sc_new: problems.append("столбцы settings/cards после миграций отличаются от schema.sql")
         if del_old != (True, False, False) or del_new != (True, False, False): problems.append(f"права delete: миграции {del_old}, схема {del_new}")
         if before != after: problems.append(f"счётчики изменились: {before} → {after}")
         if changed: problems.append(f"изменились данные строк: {changed}")
@@ -587,7 +666,7 @@ def migration_check():
             c.execute(f"drop database if exists {OLD_DB} with (force)")
 
 
-@test("12. миграции 002+003+005 поверх старой схемы: данные целы, повторный запуск безопасен, результат = schema.sql")
+@test("12. миграции 002+003+005+006 поверх старой схемы: данные целы, повторный запуск безопасен, результат = schema.sql")
 def _():
     return migration_check()
 
