@@ -4,6 +4,7 @@ window.S = {
     sent: "Код отправлен. Проверьте почту.", fail: "Не удалось: ", notOwner: "Этот аккаунт не является владельцем." },
   nav: { all: "Все", en: "English", lt: "Lietuvių", logout: "Выйти", admin: "Админка" },
   sound: { play: "Произнести", auto: "Автозвук", on: "вкл", off: "выкл" },
+  group: { title: "Группа для тренировки", all: "Все (обычная очередь)", chip: "Группа" },
   menu: { title: "Меню", close: "Закрыть", confirmLogout: "Выйти из аккаунта?" },
   undo: { undo: "Отменить", saved: "Оценка: ", failed: "Не записано: " },
   unit: { min: "мин", d: "д", mon: "мес", y: "г" },

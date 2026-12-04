@@ -80,7 +80,8 @@
   /* ---------------------------------------------------------------- сессия практики */
   // Последний выбранный язык запоминается на устройстве; по умолчанию (и если там старое «Все») — English.
   const savedLang = (() => { try { const v = localStorage.getItem("lingo.lang"); return v === "lt" ? "lt" : "en"; } catch { return "en"; } })();
-  const st = { lang: savedLang, queue: [], pool: [], turn: 0, cur: null, t0: 0, loaded: false, shift: 0, total: 0, done: 0, counts: {} };
+  const savedGroup = (() => { try { return localStorage.getItem("lingo.group") || ""; } catch { return ""; } })();
+  const st = { group: savedGroup, groups: {}, lang: savedLang, queue: [], pool: [], turn: 0, cur: null, t0: 0, loaded: false, shift: 0, total: 0, done: 0, counts: {} };
 
   /* Подсказки направлений и «Коснись карточки…» — только первые 3 сессии (запуск приложения = сессия). */
   let sessionNo = 0, sessionCounted = false;
@@ -92,6 +93,8 @@
   }
   const showHints = () => sessionNo <= 3;
 
+  function setGroup(g) { st.group = g; try { g ? localStorage.setItem("lingo.group", g) : localStorage.removeItem("lingo.group"); } catch {} }
+
   async function load() {
     mount(el("div", { class: "center" }, S.session.loading));
     try {
@@ -100,7 +103,10 @@
       // многострочные и размеченные единицы в варианты «выбора из 4» не годятся
       if (!st.pool.length) st.pool = (await api.pool()).filter(p => !isRich(p));
       const other = st.lang === "en" ? "lt" : "en";
-      const [q, qo] = await Promise.all([api.queue(st.lang, st.shift), api.queue(other, st.shift).catch(() => null)]);
+      st.groups = await api.groups().catch(() => st.groups);
+      // группа, которой нет у активных единиц этого языка (удалена, архив, смена языка), сбрасывается
+      if (st.group && !(st.groups[st.lang] || []).some(g => g[0] === st.group)) setGroup("");
+      const [q, qo] = await Promise.all([api.queue(st.lang, st.shift, st.group), api.queue(other, st.shift, st.group).catch(() => null)]);
       st.queue = q; st.total = q.length; st.done = 0;
       st.counts = { [st.lang]: q.length, [other]: qo ? qo.length : null };
       countSession();
@@ -125,7 +131,18 @@
     }));
     const pct = st.total ? Math.min(100, Math.round(st.done / st.total * 100)) : 100;
     const prog = el("div", { class: "prog", role: "progressbar", "aria-valuemin": "0", "aria-valuemax": String(st.total), "aria-valuenow": String(st.done) }, el("i", { style: `width:${pct}%` }));
-    return [el("div", { class: "bar" }, seg, el("button", { class: "gear", type: "button", "aria-label": S.menu.title, onclick: openMenu }, "⚙︎")), prog];
+    const chip = st.group ? el("button", { class: "chip", type: "button", onclick: async () => { setGroup(""); await commitHold(); load(); } }, `${S.group.chip}: ${st.group} ✕`) : null;
+    return [el("div", { class: "bar" }, seg, el("button", { class: "gear", type: "button", "aria-label": S.menu.title, onclick: openMenu }, "⚙︎")), chip, prog];
+  }
+
+  /* Выбор группы (тега) для тренировки: «Все» — обычная очередь с лимитами. */
+  function groupPicker(close) {
+    const list = st.groups[st.lang] || [];
+    if (!list.length) return null;
+    const s = el("select", { "aria-label": S.group.title, onchange: async () => { setGroup(s.value); close(); await commitHold(); load(); } },
+      el("option", { value: "" }, S.group.all),
+      list.map(([t, n]) => el("option", { value: t, selected: t === st.group }, `${t} (${n})`)));
+    return el("label", { class: "note" }, S.group.title, s);
   }
 
   /* Меню ⚙: админка, автозвук, выход (с подтверждением). */
@@ -136,6 +153,7 @@
     const pend = api.pending().length;
     const sheet = el("div", { class: "sheet", onclick: e => { if (e.target === sheet) close(); } },
       el("div", { class: "panel" },
+        groupPicker(close),
         el("a", { class: "btn sec", href: "/admin.html" }, S.nav.admin),
         hasAudio() && auto,
         el("button", { class: "btn sec", type: "button", onclick: async () => {

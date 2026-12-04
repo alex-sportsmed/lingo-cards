@@ -205,6 +205,10 @@ lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note
     const drafts = el("input", { type: "checkbox", checked: true, style: "width:auto" });
     const out = el("div", {});
     let plan = null;
+    // группа = тег, который получат все импортируемые строки (в практике выбирается в меню ⚙); по умолчанию — дата и время импорта
+    const nowTag = () => { const d = new Date(), p = n => String(n).padStart(2, "0"); return `импорт ${p(d.getDate())}.${p(d.getMonth() + 1)} ${p(d.getHours())}:${p(d.getMinutes())}`; };
+    const group = el("input", { value: nowTag(), placeholder: "Название группы", list: "groups-list", style: "max-width:280px" });
+    const groupsList = el("datalist", { id: "groups-list" }, allTags().map(t => el("option", { value: t })));
 
     function keysOf() {
       return { keys: state.items.map(i => C.normalize.dupeKey(i.lang, i.text, i.translation)), texts: state.items.map(i => i.lang + "\u0001" + C.normalize.norm(i.text)) };
@@ -226,14 +230,15 @@ lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note
         plan.toInsert.length ? el("button", { class: "btn", onclick: run }, `Импортировать ${plan.toInsert.length}`) : null);
     }
     async function run() {
-      const rows = plan.toInsert; let ok = 0; const fails = [];
+      const gname = group.value.replace(/[,\s]+/g, " ").trim();
+      const rows = plan.toInsert.map(r => gname ? { ...r, tags: [...new Set([...(r.tags || []), gname])] } : r); let ok = 0; const fails = [];
       out.replaceChildren(msg("warn", "Идёт запись…"));
       try { await api.insertItems(rows); ok = rows.length; }
       catch {
         for (const r of rows) { try { await api.insertItems([r]); ok++; } catch (e) { fails.push(`${r.text}: ${e.message}`); } }
       }
       await reload(); plan = null;
-      out.replaceChildren(msg(fails.length ? "warn" : "ok", `Записано: ${ok}` + (fails.length ? `, не записано: ${fails.length}` : "") + (drafts.checked ? ". Черновики активируйте во вкладке «Единицы» (фильтр «Черновики»)." : ".")),
+      out.replaceChildren(msg(fails.length ? "warn" : "ok", `Записано: ${ok}` + (fails.length ? `, не записано: ${fails.length}` : "") + (gname ? `. Группа «${gname}»: в «Единицах» — фильтр «Тег», в практике — меню ⚙.` : "") + (drafts.checked ? " Черновики активируйте во вкладке «Единицы» (фильтр «Черновики»)." : "")),
         fails.length ? el("pre", {}, fails.join("\n")) : null);
     }
     const tbtn = el("button", { class: "btn sec", onclick: () => copy(TEMPLATE, tbtn) }, "Скопировать пример CSV");
@@ -244,6 +249,7 @@ lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note
       ta,
       el("div", { class: "filters", style: "margin-top:8px" },
         el("label", { style: "display:inline-flex;gap:6px;align-items:center;margin:0" }, drafts, "Импортировать как черновики"),
+        el("label", { style: "display:inline-flex;gap:6px;align-items:center;margin:0" }, "Группа:", group), groupsList,
         el("button", { class: "btn", onclick: check }, "Проверить")),
       out);
   }

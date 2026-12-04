@@ -11,6 +11,7 @@ body:not(.admin) main>.card,body:not(.admin) main>.center{margin-top:auto;margin
 .bar{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-bottom:12px;flex-wrap:wrap}
 body:not(.admin) .bar{margin-bottom:8px;flex-wrap:nowrap}
 .prog{height:3px;border-radius:2px;background:var(--line);margin-bottom:14px;overflow:hidden}.prog i{display:block;height:100%;background:var(--acc-t);transition:width .25s}
+.chip{align-self:flex-start;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:999px;padding:6px 12px;margin:0 0 8px;font:inherit;font-size:14px;min-height:32px;cursor:pointer}
 .gear{background:transparent;border:0;color:var(--mut);font-size:24px;line-height:1;min-width:44px;min-height:44px;margin:-6px -8px -6px 0;cursor:pointer}
 .seg{display:flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{background:transparent;color:var(--mut);border:0;padding:8px 12px;font:inherit}

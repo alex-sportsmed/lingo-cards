@@ -34,7 +34,22 @@
     async isOwner() { return unwrap(await sb.rpc("am_i_owner")) === true; },
 
     // shiftDays > 0 — «Сброс дня»: очередь считается так, будто уже наступил следующий день (счётчики лимитов с нуля, повторы «на завтра» доступны).
-    queue: async (lang, shiftDays = 0) => unwrap(await sb.rpc("study_queue", shiftDays ? { p_lang: lang || null, p_now: new Date(Date.now() + shiftDays * 864e5).toISOString() } : { p_lang: lang || null })),
+    // tag — «группа»: только единицы с этим тегом, без дневных лимитов (миграция 005; p_tag шлём только когда он задан — до миграции приложение работает)
+    queue: async (lang, shiftDays = 0, tag = null) => {
+      const args = { p_lang: lang || null };
+      if (shiftDays) args.p_now = new Date(Date.now() + shiftDays * 864e5).toISOString();
+      if (tag) args.p_tag = tag;
+      return unwrap(await sb.rpc("study_queue", args));
+    },
+    // группы для выбора в практике: теги активных единиц с числом единиц, { lang: [[тег, n], …] }
+    async groups() {
+      const rows = await all(() => sb.from("items").select("id,lang,tags").eq("status", "active").order("id"));
+      const m = { en: new Map(), lt: new Map() };
+      for (const r of rows) for (const t of r.tags || []) if (m[r.lang]) m[r.lang].set(t, (m[r.lang].get(t) || 0) + 1);
+      const out = {};
+      for (const l in m) out[l] = [...m[l]].sort((a, b) => a[0].localeCompare(b[0], "ru"));
+      return out;
+    },
     token: async () => { const { data } = await sb.auth.getSession(); return data && data.session ? data.session.access_token : null; },
     stats: async () => (unwrap(await sb.rpc("today_stats")))[0],
     settings: async () => unwrap(await sb.from("settings").select("*").maybeSingle()),

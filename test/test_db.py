@@ -519,6 +519,9 @@ def migration_check():
         migration3 = (ROOT / "supabase" / "migrations" / "003_delete_items.sql").read_text()
         run_sql(OLD_DB, migration3)
         run_sql(OLD_DB, migration3)         # 003 тоже идемпотентна
+        migration5 = (ROOT / "supabase" / "migrations" / "005_groups.sql").read_text()
+        run_sql(OLD_DB, migration5)
+        run_sql(OLD_DB, migration5)         # 005 тоже идемпотентна
         with psycopg.connect(f"{BASE} dbname={OLD_DB}", autocommit=True) as c:
             c.execute("select set_config('request.jwt.claim.sub', %s, false)", (OWNER,))
             after = c.execute("select (select count(*) from public.items), (select count(*) from public.cards), (select count(*) from public.reviews)").fetchone()
@@ -538,13 +541,14 @@ def migration_check():
             plain_produce = c.execute("select count(*) from public.cards where item_id=%s and direction='produce'", (ids[0],)).fetchone()[0]
             cols = c.execute("select count(*) from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname='study_queue'").fetchone()[0]
 
-        run_sql(OLD_DB, migration)          # повторный запуск
+        run_sql(OLD_DB, migration)          # повторный запуск 002 (вернул старую study_queue) — затем снова 005, как при накате по порядку
+        run_sql(OLD_DB, migration5)
         with psycopg.connect(f"{BASE} dbname={OLD_DB}", autocommit=True) as c:
             c.execute("select set_config('request.jwt.claim.sub', %s, false)", (OWNER,))
             snap3 = c.execute("select id, text, translation, mnemonic, status, updated_at from public.items where id <> %s order by id", (ow,)).fetchall()
             again_ok = snap3 == snap2
             # права на study_queue: аноним не вызывает, authenticated вызывает
-            priv = c.execute("select has_function_privilege('anon', 'public.study_queue(text, timestamptz)', 'execute'), has_function_privilege('authenticated', 'public.study_queue(text, timestamptz)', 'execute')").fetchone()
+            priv = c.execute("select has_function_privilege('anon', 'public.study_queue(text, timestamptz, text)', 'execute'), has_function_privilege('authenticated', 'public.study_queue(text, timestamptz, text)', 'execute')").fetchone()
             sig_old = [r[0] for r in c.execute(
                 "select md5(pg_get_functiondef(p.oid)) from pg_proc p join pg_namespace n on n.oid=p.pronamespace "
                 "where (n.nspname, p.proname) in (('public','apply_review'),('public','study_queue'),('private','norm')) order by p.proname").fetchall()]
@@ -555,7 +559,7 @@ def migration_check():
                 "select md5(pg_get_functiondef(p.oid)) from pg_proc p join pg_namespace n on n.oid=p.pronamespace "
                 "where (n.nspname, p.proname) in (('public','apply_review'),('public','study_queue'),('private','norm')) order by p.proname").fetchall()]
             cols_new = c.execute("select column_name, data_type, is_nullable, column_default from information_schema.columns where table_schema='public' and table_name='items' order by column_name").fetchall()
-            priv_new = c.execute("select has_function_privilege('anon', 'public.study_queue(text, timestamptz)', 'execute'), has_function_privilege('authenticated', 'public.study_queue(text, timestamptz)', 'execute')").fetchone()
+            priv_new = c.execute("select has_function_privilege('anon', 'public.study_queue(text, timestamptz, text)', 'execute'), has_function_privilege('authenticated', 'public.study_queue(text, timestamptz, text)', 'execute')").fetchone()
         with psycopg.connect(f"{BASE} dbname=lingo", autocommit=True) as c:
             q = "select has_table_privilege('authenticated','public.items','delete'), has_table_privilege('authenticated','public.reviews','delete'), has_table_privilege('authenticated','public.cards','delete')"
             del_new = c.execute(q).fetchone()
@@ -583,9 +587,26 @@ def migration_check():
             c.execute(f"drop database if exists {OLD_DB} with (force)")
 
 
-@test("12. миграции 002+003 поверх старой схемы: данные целы, повторный запуск безопасен, результат = schema.sql")
+@test("12. миграции 002+003+005 поверх старой схемы: данные целы, повторный запуск безопасен, результат = schema.sql")
 def _():
     return migration_check()
+
+
+@test("13. группа (тег): очередь только из единиц с тегом, без дневных лимитов; без тега — как раньше")
+def _():
+    s = Session(OWNER)
+    s.q("insert into public.settings (new_per_day_en, new_per_day_lt) values (1, 1)")
+    for i in range(3):
+        s.q("insert into public.items (lang, kind, text, translation, tags) values ('en','word',%s,%s,'{правило А}')", (f"ga{i}", f"га{i}"))
+    s.q("insert into public.items (lang, kind, text, translation, tags) values ('en','word','gb0','гб0','{правило Б}')")
+    s.q("insert into public.items (lang, kind, text, translation) values ('en','word','plain','просто')")
+    grp = s.q("select text from public.study_queue('en', now(), 'правило А')")
+    other = s.q("select text from public.study_queue('en', now(), 'правило Б')")
+    none = s.q("select text from public.study_queue('en', now(), 'нет такого')")
+    usual = s.q("select text from public.study_queue('en', now())")
+    s.close()
+    ok = sorted(r[0] for r in grp) == ["ga0", "ga1", "ga2"] and [r[0] for r in other] == ["gb0"] and not none and len(usual) == 1
+    return ok, f"группа={grp} Б={other} пусто={none} обычная={usual}"
 
 
 if __name__ == "__main__":

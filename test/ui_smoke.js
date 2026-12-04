@@ -31,7 +31,7 @@ const items = [
 const pool = ["cat:кошка", "dog:собака", "horse:лошадь", "cow:корова", "give up:бросить"].map((s, i) => ({ id: "i" + i, lang: "en", kind: "word", text: s.split(":")[0], translation: s.split(":")[1] }));
 const sent = [];
 const api = {
-  session: async () => ({}), isOwner: async () => true, flush: async () => 0, pending: () => [], pool: async () => pool,
+  session: async () => ({}), isOwner: async () => true, flush: async () => 0, pending: () => [], pool: async () => pool, groups: async () => ({ en: [], lt: [] }),
   queue: async () => [...items,...items,...items,...items].map(x => ({ ...x })), signOut: async () => {},
   review: async r => { sent.push(r); return { sent: true }; }
 };
@@ -302,4 +302,33 @@ function chk(){ const t=W.document.getElementById('app').textContent; if (/null|
   await tick(); await tick(); q7.doc.querySelector(".card").click(); await tick();
   mv(q7.w, 400, 5, false);
   ok(/^Хорошо · 1,7 мес$/.test(q7.doc.querySelector(".sw-badge").textContent), "формат интервала на плашке: 1,7 мес");
+
+  // ---- Группы: выбор в меню ⚙, запрос очереди с тегом, плашка-чип со сбросом, исчезнувшая группа сбрасывается
+  {
+    const tags = [];
+    const mkg = store => {
+      const w = mk(`<main id="app"></main>`, ["core/audio.js", "core/markup.js", "core/normalize.js", "core/sm2.js", "core/answers.js"],
+        { ...api, pool: async () => [], groups: async () => ({ en: [["правило А", 3], ["урок 2", 5]], lt: [["lt-тема", 2]] }),
+          queue: async (l, sh, tag) => { tags.push(l + ":" + (tag || "")); return [card({ card_id: "g" + tags.length })]; } });
+      w.LINGO_CONFIG = { supabaseUrl: "https://x.supabase.co", supabaseKey: "k" };
+      w.Audio = function () { this.addEventListener = () => {}; this.pause = () => {}; this.play = () => Promise.resolve(); };
+      for (const [k, v] of Object.entries(store || {})) w.localStorage.setItem(k, v);
+      w.eval(read("app.js").replace('navigator.serviceWorker', 'undefined&&navigator.serviceWorker'));
+      return w;
+    };
+    const g1 = mkg({}); await tick(); await tick();
+    ok(tags.join() === "en:,lt:" && !g1.document.querySelector(".chip"), "без группы: очередь без тега, чипа нет (" + tags.join() + ")");
+    g1.document.querySelector(".gear").click();
+    const gs = g1.document.querySelector(".sheet select");
+    ok(!!gs && [...gs.options].map(o => o.textContent).join("|") === "Все (обычная очередь)|правило А (3)|урок 2 (5)", "меню: группы текущего языка со счётчиками");
+    tags.length = 0; gs.value = "урок 2"; gs.dispatchEvent(new g1.Event("change")); await tick(); await tick(); await tick();
+    ok(tags.join() === "en:урок 2,lt:урок 2" && g1.localStorage.getItem("lingo.group") === "урок 2", "выбор группы: очередь с тегом, группа запомнена (" + tags.join() + ")");
+    const chip = g1.document.querySelector(".chip");
+    ok(!!chip && /урок 2/.test(chip.textContent), "в шапке чип с названием группы");
+    tags.length = 0; chip.click(); await tick(); await tick(); await tick();
+    ok(tags.join() === "en:,lt:" && !g1.document.querySelector(".chip") && !g1.localStorage.getItem("lingo.group"), "чип снимает группу: обычная очередь");
+    tags.length = 0;
+    const g2 = mkg({ "lingo.group": "удалена" }); await tick(); await tick();
+    ok(tags.join() === "en:,lt:" && !g2.localStorage.getItem("lingo.group"), "группа, которой больше нет, сбрасывается");
+  }
 })().catch(e => { console.error("ОШИБКА", e); process.exit(1); });

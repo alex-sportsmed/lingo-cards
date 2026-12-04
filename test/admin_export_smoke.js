@@ -117,4 +117,13 @@ const files = [];
   const bx = $("tbody input[type=checkbox]"); bx[0].checked = true; bx[0].dispatchEvent(new w.Event("change")); await tick();
   btn("Удалить выбранные").click(); await tick(); await tick();
   ok(deleted.join() === "c,a", "массовое удаление выбранных после подтверждения");
+  // импорт с группой: название уходит тегом во все строки (и сливается с тегами из CSV без дублей)
+  $("nav button, .tabs button, button").find(b => b.textContent === "Импорт").click(); await tick();
+  const grp = $("input").find(i => i.placeholder === "Название группы");
+  ok(!!grp && /^импорт \d\d\.\d\d \d\d:\d\d$/.test(grp.value), "поле «Группа»: по умолчанию дата и время (" + (grp && grp.value) + ")");
+  grp.value = "правило, A"; patches.length = 0;
+  $("textarea")[0].value = "lang,kind,text,translation,tags\nen,word,owl,сова,занятие 9\nen,word,fox,лиса,";
+  btn("Проверить").click(); await tick(); btn("Импортировать").click(); await tick(); await tick();
+  const ins = patches.find(x => x.insert);
+  ok(ins && ins.insert.length === 2 && ins.insert.every(r => r.tags.includes("правило A")) && ins.insert[0].tags.includes("занятие 9"), "импорт: группа добавлена тегом ко всем строкам, запятая заменена, свой тег сохранён");
 })().catch(e => { console.error("ОШИБКА", e); process.exit(1); });

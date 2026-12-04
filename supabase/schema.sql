@@ -263,9 +263,10 @@ as $$
     (select count(*)::int from public.reviews r, d where r.reviewed_at >= d.s)
 $$;
 
--- Очередь сессии: сначала просроченные повторы (в пределах дневного потолка),
+-- Очередь сессии (p_tag — только единицы с этим тегом, «группа»: тогда без дневных лимитов,
+-- все просроченные и все новые карточки группы): сначала просроченные повторы (в пределах дневного потолка),
 -- затем новые карточки (в пределах дневного лимита по каждому языку).
-create function public.study_queue(p_lang text default null, p_now timestamptz default now())
+create function public.study_queue(p_lang text default null, p_now timestamptz default now(), p_tag text default null)
 returns table (
   card_id uuid, item_id uuid, direction text, state text, due_at timestamptz,
   interval_days int, ease numeric, reps int, lapses int, is_new boolean, is_hard boolean,
@@ -293,15 +294,15 @@ begin
     select c.*, i.lang as i_lang, false as is_new
     from public.cards c join public.items i on i.id = c.item_id
     where i.status = 'active' and c.state <> 'new' and c.due_at <= p_now
-      and (p_lang is null or i.lang = p_lang)
+      and (p_lang is null or i.lang = p_lang) and (p_tag is null or p_tag = any(i.tags))
     order by c.due_at, c.id
-    limit v_left_rev
+    limit case when p_tag is null then v_left_rev end
   ), fresh as (
     select c.*, i.lang as i_lang, true as is_new,
            row_number() over (partition by i.lang order by i.created_at, c.direction, c.id) as rn
     from public.cards c join public.items i on i.id = c.item_id
     where i.status = 'active' and c.state = 'new' and c.due_at <= p_now
-      and (p_lang is null or i.lang = p_lang)
+      and (p_lang is null or i.lang = p_lang) and (p_tag is null or p_tag = any(i.tags))
   ), pick as (
     select d.id, d.item_id, d.direction, d.state, d.due_at, d.interval_days, d.ease, d.reps, d.lapses,
            d.is_new, 0 as part, d.due_at as sort_key from due d
@@ -309,7 +310,7 @@ begin
     select f.id, f.item_id, f.direction, f.state, f.due_at, f.interval_days, f.ease, f.reps, f.lapses,
            f.is_new, 1, f.created_at
     from fresh f
-    where (f.i_lang = 'en' and f.rn <= v_left_en) or (f.i_lang = 'lt' and f.rn <= v_left_lt)
+    where p_tag is not null or (f.i_lang = 'en' and f.rn <= v_left_en) or (f.i_lang = 'lt' and f.rn <= v_left_lt)
   )
   select p.id, p.item_id, p.direction, p.state, p.due_at, p.interval_days, p.ease, p.reps, p.lapses,
          p.is_new, (p.lapses >= v_hard),
@@ -355,7 +356,7 @@ revoke all on all functions in schema public from public, anon;
 grant execute on function public.study_day_start(timestamptz) to authenticated;
 grant execute on function public.apply_review(uuid, uuid, timestamptz, text, smallint, text, int, text, int, numeric, int, int) to authenticated;
 grant execute on function public.today_stats(timestamptz) to authenticated;
-grant execute on function public.study_queue(text, timestamptz) to authenticated;
+grant execute on function public.study_queue(text, timestamptz, text) to authenticated;
 
 revoke all on all functions in schema private from public, anon;
 grant usage on schema private to authenticated;
