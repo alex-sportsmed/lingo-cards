@@ -4,3 +4,5 @@ node_modules/
 .dev.vars
 *.log
 .venv/
+lingo-backup-*.json
+lingo-*.csv

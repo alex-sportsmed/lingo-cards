@@ -256,9 +256,30 @@ lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note
 
   /* ------------------------------------------------------------ экспорт */
   function csvCell(v) { const s = Array.isArray(v) ? v.join("|") : String(v == null ? "" : v); return /[",\n\r;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
-  function download(name, mime, text) {
+  // Папка экспорта (по умолчанию — папка проекта): выбирается один раз, handle хранится в IndexedDB.
+  // Нужен File System Access API (Chrome/Edge на Mac); иначе — обычное скачивание.
+  const dirDb = () => new Promise((res, rej) => { const r = indexedDB.open("lingo-admin", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+  async function dirGet() { const db = await dirDb(); return new Promise(res => { const r = db.transaction("kv").objectStore("kv").get("exportDir"); r.onsuccess = () => res(r.result || null); r.onerror = () => res(null); }); }
+  async function dirSet(h) { const db = await dirDb(); return new Promise(res => { const t = db.transaction("kv", "readwrite"); h ? t.objectStore("kv").put(h, "exportDir") : t.objectStore("kv").delete("exportDir"); t.oncomplete = () => res(); t.onerror = () => res(); }); }
+  async function pickDir() { const h = await window.showDirectoryPicker({ id: "lingo-export", mode: "readwrite" }); await dirSet(h); return h; }
+  function browserDownload(name, mime, text) {
     const a = el("a", { href: URL.createObjectURL(new Blob([text], { type: mime })), download: name });
     document.body.append(a); a.click(); a.remove();
+  }
+  // Возвращает имя места, куда сохранено: "папка/файл" или "Загрузки".
+  async function download(name, mime, text) {
+    if (!window.showDirectoryPicker) { browserDownload(name, mime, text); return "загрузки браузера"; }
+    try {
+      let h = await dirGet();
+      if (h && (await h.requestPermission({ mode: "readwrite" })) !== "granted") h = null;
+      if (!h) h = await pickDir();
+      const f = await (await h.getFileHandle(name, { create: true })).createWritable();
+      await f.write(text); await f.close();
+      return "папка «" + h.name + "»";
+    } catch (e) {
+      if (e && e.name === "AbortError") throw new Error("Папка не выбрана — файл не сохранён.");
+      browserDownload(name, mime, text); return "загрузки браузера";
+    }
   }
   const stamp = () => new Date().toISOString().slice(0, 10);
   function itemsCsv(items) {
@@ -270,7 +291,7 @@ lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note
   function exportSet(items) {
     const f = state.filters;
     const name = [f.tag, f.lang, f.kind, f.status].filter(Boolean).join("-").replace(/[^\p{L}\p{N}-]+/gu, "_") || "set";
-    download(`lingo-${name}-${stamp()}.csv`, "text/csv", itemsCsv(items));
+    download(`lingo-${name}-${stamp()}.csv`, "text/csv", itemsCsv(items)).catch(e => alert(e.message));
   }
   function exportView() {
     const out = el("div", {});
@@ -279,15 +300,18 @@ lang,kind,subtype,lemma,text,translation,examples,accepted_answers,mnemonic,note
       el("p", {}, "Полная копия (единицы, карточки, журнал повторений) в JSON — для резервной копии. CSV содержит только единицы в формате импорта. Отдельный набор (по тегу, языку, виду или выбранные строки) выгружается кнопкой «Экспорт…» во вкладке «Единицы»."),
       el("div", { class: "filters" },
         el("button", { class: "btn", onclick: async () => {
-          try { const data = await api.exportAll(); download(`lingo-backup-${stamp()}.json`, "application/json", JSON.stringify(data, null, 1)); await done(); }
+          try { const data = await api.exportAll(); const where = await download(`lingo-backup-${stamp()}.json`, "application/json", JSON.stringify(data, null, 1)); await done(); out.replaceChildren(msg("ok", "Сохранено: " + where)); }
           catch (e) { out.replaceChildren(msg("bad", e.message)); }
         } }, "Скачать JSON (полная копия)"),
         el("button", { class: "btn sec", onclick: async () => {
           try {
             await reload();
-            download(`lingo-items-${stamp()}.csv`, "text/csv", itemsCsv(state.items)); await done();
+            const where = await download(`lingo-items-${stamp()}.csv`, "text/csv", itemsCsv(state.items)); await done(); out.replaceChildren(msg("ok", "Сохранено: " + where));
           } catch (e) { out.replaceChildren(msg("bad", e.message)); }
         } }, "Скачать CSV (единицы)")),
+      window.showDirectoryPicker ? el("div", { class: "filters" },
+        el("button", { class: "btn sec", onclick: async () => { try { const h = await pickDir(); out.replaceChildren(msg("ok", "Папка экспорта: «" + h.name + "»")); } catch {} } }, "Выбрать папку экспорта"),
+        el("span", { class: "note" }, "Выбери папку проекта один раз — дальше файлы пишутся туда сами.")) : null,
       el("p", { class: "note" }, state.settings && state.settings.last_export_at ? "Последний экспорт: " + new Date(state.settings.last_export_at).toLocaleString("ru") : "Экспорт ещё не делался."),
       out);
   }
