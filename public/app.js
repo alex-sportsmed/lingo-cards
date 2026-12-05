@@ -275,7 +275,7 @@
   function showToast(text, onUndo) {
     if (!toastEl) { toastEl = el("div", { class: "toast", role: "status" }); document.body.append(toastEl); }
     clearTimeout(toastTimer);
-    toastEl.replaceChildren(el("span", {}, text), ...(onUndo ? [el("button", { type: "button", onclick: onUndo }, S.undo.undo)] : []));
+    toastEl.replaceChildren(el("span", onUndo ? { class: "nw" } : {}, text), ...(onUndo ? [el("button", { type: "button", onclick: onUndo }, S.undo.undo)] : []));
     toastEl.classList.add("on");
     if (!onUndo) toastTimer = setTimeout(hideToast, 4000);
   }
