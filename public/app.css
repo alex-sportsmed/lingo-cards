@@ -43,6 +43,7 @@ button.btn{background:var(--acc);color:#fff;border:0;border-radius:12px;padding:
 button.btn.sec{background:var(--card);color:var(--fg);border:1px solid var(--line)}
 button.btn.again{background:var(--bad)} button.btn.hard{background:var(--warn)} button.btn.good{background:var(--ok)} button.btn.easy{background:var(--acc)}
 button.opt{background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:12px;padding:14px;font:inherit;text-align:left}
+.card button:disabled,.card input:disabled{pointer-events:none}   /* iOS: касание отключённой кнопки не доходит до карточки, смахивание не стартовало */
 button.opt.right{border-color:var(--ok);background:rgba(46,157,91,.2)} button.opt.wrong{border-color:var(--bad);background:rgba(210,76,76,.2)}
 input,textarea,select{width:100%;background:var(--card);color:var(--fg);border:1px solid var(--line);border-radius:10px;padding:12px;font:inherit}
 .msg{padding:8px 12px;border-radius:10px;margin:8px 0}.msg.ok{background:rgba(46,157,91,.2)}.msg.bad{background:rgba(210,76,76,.2)}.msg.warn{background:rgba(201,151,43,.2)}
