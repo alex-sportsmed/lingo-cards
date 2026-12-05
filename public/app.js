@@ -284,14 +284,14 @@
   /* ВРЕМЕННО: диагностика потерянного касания (убрать после разбора). Журнал событий в углу экрана. */
   (() => {
     const box = document.createElement("pre");
-    box.style.cssText = "position:fixed;top:0;left:0;right:0;z-index:99;margin:0;padding:2px 6px;font:10px/1.25 monospace;color:#9f9;background:rgba(0,0,0,.75);pointer-events:none;white-space:pre-wrap";
+    box.style.cssText = "position:fixed;bottom:0;left:0;right:0;z-index:99;margin:0;padding:2px 6px 24px;font:10px/1.25 monospace;color:#9f9;background:rgba(0,0,0,.75);pointer-events:none;white-space:pre-wrap";
     document.body.append(box);
     const log = [], t0 = Date.now();
     const d = n => n ? (n.tagName || "?").toLowerCase() + (n.className && n.className.baseVal === undefined ? "." + String(n.className).split(" ").join(".") : "") : "-";
     for (const t of ["pointerdown", "pointerup", "pointercancel", "lostpointercapture", "click", "touchstart", "touchend", "touchcancel"])
       document.addEventListener(t, e => {
         log.push(`${((Date.now() - t0) / 1000).toFixed(1)} ${t} ${d(e.target)}`);
-        if (log.length > 9) log.shift();
+        if (log.length > 14) log.shift();
         box.textContent = log.join("\n");
       }, true);
   })();
