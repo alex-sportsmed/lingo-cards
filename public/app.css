@@ -19,6 +19,7 @@ body:not(.admin) .seg button{padding:10px 14px;min-height:44px}
 .seg button.on{background:var(--acc-b);color:#fff}
 .counter{color:var(--mut);font-size:14px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:34px 30px;min-height:240px;min-height:45vh;min-height:45dvh;display:flex;flex-direction:column;gap:12px}
+.card{touch-action:manipulation}
 .card.tap{cursor:pointer;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
 .row:empty{display:none}
 .prompt{font-size:28px;font-weight:600;word-break:break-word;white-space:pre-line}

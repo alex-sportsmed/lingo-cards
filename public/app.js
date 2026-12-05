@@ -268,6 +268,19 @@
     box.addEventListener("pointercancel", e => { p0 = null; try { box.releasePointerCapture(e.pointerId); } catch {} reset(); });
   }
 
+  /* Касание по pointerup, а не по click: на iOS после смахивания первый click по следующей карточке терялся.
+     click остаётся запасным путём (клавиатура, мышь без pointer-событий); повтор после pointerup гасится. */
+  function onTap(node, fn) {
+    let p = null, fired = 0;
+    node.addEventListener("pointerdown", e => { p = { x: e.clientX, y: e.clientY }; });
+    node.addEventListener("pointercancel", () => { p = null; });
+    node.addEventListener("pointerup", e => {
+      const q = p; p = null;
+      if (q && Math.hypot(e.clientX - q.x, e.clientY - q.y) < 10) { fired = Date.now(); fn(e); }
+    });
+    node.addEventListener("click", e => { if (Date.now() - fired > 700) fn(e); });
+  }
+
   /* Тост «Отменить»: оценка применяется на экране сразу, а запись в базу — через 3 с (или сразу при уходе из приложения). */
   const UNDO_MS = 3000;
   let hold = null;                                  // { rec, card, requeued, timer }
@@ -341,7 +354,7 @@
       actions.replaceChildren(...[showHints() && el("div", { class: "swipe-hint dim" }, S.session.tapHint)].filter(Boolean));
       const prompt_el = el("div", { class: "prompt" + multi }, prompt);
       box.append(prompt_el, ...details(c, false));
-      box.addEventListener("click", () => {
+      onTap(box, () => {
         if (!box.classList.contains("tap")) return;
         box.classList.remove("tap");
         box.classList.add("flipped");
@@ -370,12 +383,15 @@
       setTimeout(() => input.focus(), 50);
     } else if (ex === "choice") {
       box.append(el("div", { class: "prompt" }, choice.prompt), ...details(c, false));
-      const opts = choice.options.map((o, i) => el("button", { class: "opt", onclick: () => {
+      const opts = choice.options.map((o, i) => el("button", { class: "opt" }, o));
+      opts.forEach((btn, i) => onTap(btn, () => {
+        if (btn.disabled) return;
+        const o = choice.options[i];
         opts.forEach((b, j) => { b.disabled = true; if (j === choice.correctIndex) b.classList.add("right"); });
         const ok = i === choice.correctIndex;
         if (!ok) opts[i].classList.add("wrong");
         verdict(ok, o, null);
-      } }, o));
+      }));
       box.append(el("div", { class: "row" }, opts));
       actions.replaceChildren();
     } else {                                                        // cloze
