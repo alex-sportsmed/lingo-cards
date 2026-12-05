@@ -261,10 +261,11 @@
       if (!p0) return;
       const dx = e.clientX - p0.x, dy = e.clientY - p0.y, was = moved;
       p0 = null;
+      try { box.releasePointerCapture(e.pointerId); } catch {}   // до pick(): карточка тут же заменяется, а захват за удалённым узлом на iOS «съедает» первое касание следующей
       if (was) paint(dx, dy);
       if (was && armed && dir && opts[dir]) pick(dir); else reset();   // за порогом — оценка, вернул к центру — отмена
     });
-    box.addEventListener("pointercancel", () => { p0 = null; reset(); });
+    box.addEventListener("pointercancel", e => { p0 = null; try { box.releasePointerCapture(e.pointerId); } catch {} reset(); });
   }
 
   /* Тост «Отменить»: оценка применяется на экране сразу, а запись в базу — через 3 с (или сразу при уходе из приложения). */
